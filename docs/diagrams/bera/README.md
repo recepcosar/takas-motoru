@@ -1,0 +1,2 @@
+Bera'nın diyagramları
+
