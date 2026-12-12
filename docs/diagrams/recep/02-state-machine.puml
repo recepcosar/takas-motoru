@@ -1,0 +1,16 @@
+@startuml
+title Takas Teklifi Yaşam Döngüsü
+[*] --> Draft
+Draft --> Offered : submit()
+Draft --> Cancelled : cancel()
+Offered --> CounterOffered : counter()
+Offered --> ItemsLocked : accept()
+Offered --> Cancelled : reject() / süre doldu
+CounterOffered --> CounterOffered : counter()
+CounterOffered --> ItemsLocked : accept()
+CounterOffered --> Cancelled : reject() / süre doldu
+ItemsLocked --> Completed : complete() [güvenlik onayı]
+ItemsLocked --> Cancelled : cancel() [güvenlik reddi] / kilitleri aç
+Completed --> [*]
+Cancelled --> [*]
+@enduml

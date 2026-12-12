@@ -1,0 +1,17 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+.eclipse/
+.settings/
+.project
+.classpath
+# Build
+target/
+out/
+build/
+bin/
+*.class
+# OS
+.DS_Store
+Thumbs.db
