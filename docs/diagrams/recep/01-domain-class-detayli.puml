@@ -1,0 +1,282 @@
+@startuml 01-domain-class-detayli
+title Takas Motoru – Domain Class Diyagramı (Detaylı)
+
+set separator none
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+hide empty members
+
+' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend top right
+  |= Renk |= Anlam |
+  | <#FFFFFF> | Repo'da kodu var |
+  | <#FFF8DC> | Sözlükte var, kodu henüz yok |
+  TradeContract.commissionRule ve .conditions alanları da henüz kodda yok.
+endlegend
+
+' =====================================================================
+package com.takas.domain.model {
+
+  class User <<record>> {
+    -id: String
+    -username: String
+    -reputation: int
+  }
+
+  class Item <<record>> {
+    -id: String
+    -name: String
+    -rarity: Rarity
+    -marketValue: Money
+  }
+
+  enum Rarity {
+    COMMON
+    RARE
+    EPIC
+    LEGENDARY
+  }
+
+  class Money <<record>> {
+    -amount: BigDecimal
+    -currency: String
+    +{static} of(amount: double, currency: String): Money
+    +add(other: Money): Money
+    +subtract(other: Money): Money
+    +isLessThan(other: Money): boolean
+  }
+
+  class Inventory {
+    -lockedItemIds: Set<String>
+    +add(item: Item)
+    +remove(item: Item)
+    +contains(item: Item): boolean
+    +isLocked(item: Item): boolean
+    +lock(item: Item)
+    +unlock(item: Item)
+    +items(): Collection<Item>
+  }
+
+  class Wallet {
+    -balance: Money
+    -held: Money
+    +available(): Money
+    +hold(m: Money)
+    +release(m: Money)
+    +withdraw(m: Money)
+    +deposit(m: Money)
+  }
+}
+
+' =====================================================================
+package com.takas.domain.trade {
+
+  class TradeOffer <<Context>> {
+    -id: String
+    +submit()
+    +counter(newTerms: TradeContract)
+    +accept()
+    +reject()
+    +complete()
+    +cancel()
+    ~changeState(next: TradeState)
+    ~replaceContract(newTerms: TradeContract)
+    +id(): String
+    +contract(): TradeContract
+    +state(): TradeState
+    +stateName(): String
+  }
+
+  interface TradeState <<State>> {
+    +name(): String
+    +submit(offer: TradeOffer)
+    +counter(offer: TradeOffer, newTerms: TradeContract)
+    +accept(offer: TradeOffer)
+    +reject(offer: TradeOffer)
+    +complete(offer: TradeOffer)
+    +cancel(offer: TradeOffer)
+  }
+  note right of TradeState
+    Varsayılan (default) gövde:
+    IllegalTransitionException fırlatır.
+    Somut durumlar sadece izin verdiği
+    geçişleri override eder.
+  end note
+
+  class DraftState <<ConcreteState>> {
+    +name(): String
+    +submit(offer: TradeOffer)
+    +cancel(offer: TradeOffer)
+  }
+
+  class OfferedState <<ConcreteState>> PLANNED {
+    +name(): String
+    +counter(offer: TradeOffer, newTerms: TradeContract)
+    +accept(offer: TradeOffer)
+    +reject(offer: TradeOffer)
+  }
+
+  class CounterOfferedState <<ConcreteState>> PLANNED {
+    +name(): String
+    +counter(offer: TradeOffer, newTerms: TradeContract)
+    +accept(offer: TradeOffer)
+    +reject(offer: TradeOffer)
+  }
+
+  class ItemsLockedState <<ConcreteState>> PLANNED {
+    +name(): String
+    +complete(offer: TradeOffer)
+    +cancel(offer: TradeOffer)
+  }
+
+  class CompletedState <<ConcreteState>> PLANNED {
+    +name(): String
+  }
+
+  class CancelledState <<ConcreteState>> PLANNED {
+    +name(): String
+  }
+
+  class TradeContract <<Product>> {
+    -balance: Money
+    +proposer(): User
+    +counterparty(): User
+    +offeredItems(): List<Item>
+    +requestedItems(): List<Item>
+    +balance(): Money
+    +commissionRule(): CommissionRule
+    +conditions(): List<Condition>
+  }
+
+  class TradeContractBuilder <<Builder>> PLANNED {
+    +proposer(user: User): TradeContractBuilder
+    +counterparty(user: User): TradeContractBuilder
+    +offeredItem(item: Item): TradeContractBuilder
+    +requestedItem(item: Item): TradeContractBuilder
+    +balance(money: Money): TradeContractBuilder
+    +commissionRule(rule: CommissionRule): TradeContractBuilder
+    +condition(c: Condition): TradeContractBuilder
+    +build(): TradeContract
+  }
+
+  interface CommissionRule PLANNED {
+    +calculate(contract: TradeContract): Money
+  }
+
+  class PercentageCommission PLANNED {
+    -rate: BigDecimal
+    +calculate(contract: TradeContract): Money
+  }
+
+  class FixedCommission PLANNED {
+    -amount: Money
+    +calculate(contract: TradeContract): Money
+  }
+
+  interface Condition PLANNED {
+    +isSatisfiedBy(contract: TradeContract): boolean
+  }
+
+  class ExpiryCondition PLANNED {
+    -expiresAt: Instant
+    +isSatisfiedBy(contract: TradeContract): boolean
+  }
+
+  class MinRarityCondition PLANNED {
+    -minRarity: Rarity
+    +isSatisfiedBy(contract: TradeContract): boolean
+  }
+
+  class IllegalTransitionException {
+    +IllegalTransitionException(state: TradeState, action: String)
+  }
+
+  class InvalidContractException PLANNED {
+    +InvalidContractException(message: String)
+  }
+}
+
+' =====================================================================
+package com.takas.domain.event {
+
+  interface DomainEvent {
+    +occurredAt(): Instant
+  }
+
+  class TradeOffered <<record>> {
+    -occurredAt: Instant
+  }
+
+  class TradeCompleted <<record>> {
+    -occurredAt: Instant
+  }
+
+  class TradeCancelled <<record>> {
+    -reason: String
+    -occurredAt: Instant
+  }
+
+  class ItemListed <<record>> {
+    -occurredAt: Instant
+  }
+
+  class PriceDropped <<record>> {
+    -oldPrice: Money
+    -newPrice: Money
+    -occurredAt: Instant
+  }
+}
+
+' ===================== İlişkiler: model ===============================
+Inventory "*" --> "1" User : -owner
+Inventory "1" o--> "*" Item : -items
+Wallet "1" --> "1" User : -owner
+
+' ===================== İlişkiler: trade (State) =======================
+TradeOffer "1" o--> "1" TradeState : -state
+TradeOffer "1" --> "1" TradeContract : -contract
+TradeState ..> TradeOffer : changeState()
+
+TradeState <|.. DraftState
+TradeState <|.. OfferedState
+TradeState <|.. CounterOfferedState
+TradeState <|.. ItemsLockedState
+TradeState <|.. CompletedState
+TradeState <|.. CancelledState
+
+TradeState ..> IllegalTransitionException : <<throws>>
+
+' ===================== İlişkiler: trade (Builder) =====================
+TradeContractBuilder ..> TradeContract : <<create>>
+TradeContractBuilder ..> InvalidContractException : <<throws>>
+
+TradeContract "*" --> "1" User : -proposer
+TradeContract "*" --> "1" User : -counterparty
+TradeContract "*" --> "*" Item : -offeredItems
+TradeContract "*" --> "*" Item : -requestedItems
+TradeContract "*" --> "1" CommissionRule : -commissionRule
+TradeContract "1" o--> "*" Condition : -conditions
+
+CommissionRule <|.. PercentageCommission
+CommissionRule <|.. FixedCommission
+Condition <|.. ExpiryCondition
+Condition <|.. MinRarityCondition
+
+' ===================== İlişkiler: event ===============================
+DomainEvent <|.. TradeOffered
+DomainEvent <|.. TradeCompleted
+DomainEvent <|.. TradeCancelled
+DomainEvent <|.. ItemListed
+DomainEvent <|.. PriceDropped
+
+TradeOffered "*" --> "1" TradeOffer : -offer
+TradeCompleted "*" --> "1" TradeOffer : -offer
+TradeCancelled "*" --> "1" TradeOffer : -offer
+ItemListed "*" --> "1" Item : -item
+ItemListed "*" --> "1" User : -owner
+PriceDropped "*" --> "1" Item : -item
+
+@enduml
