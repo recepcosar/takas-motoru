@@ -1,0 +1,99 @@
+@startuml 03-state-pattern
+title State Kalıbı – Takas Teklifi
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam nodesep 30
+skinparam ranksep 70
+skinparam legendFontSize 12
+hide empty members
+
+' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+class TradeOffer <<Context>> {
+  +submit()
+  +counter(newTerms: TradeContract)
+  +accept()
+  +reject()
+  +complete()
+  +cancel()
+  ~changeState(next: TradeState)
+}
+note left of TradeOffer
+  Her metot işi duruma devreder:
+  submit() { state.submit(this); }
+end note
+
+interface TradeState <<State>> {
+  +name(): String
+  +submit(offer: TradeOffer)
+  +counter(offer: TradeOffer, newTerms: TradeContract)
+  +accept(offer: TradeOffer)
+  +reject(offer: TradeOffer)
+  +complete(offer: TradeOffer)
+  +cancel(offer: TradeOffer)
+}
+note top of TradeState
+  default gövde:
+  throw new IllegalTransitionException
+end note
+
+class IllegalTransitionException
+
+class DraftState <<ConcreteState>> {
+  +name(): String
+  +submit(offer)
+  +cancel(offer)
+}
+
+class OfferedState <<ConcreteState>> PLANNED {
+  +name(): String
+  +counter(offer, newTerms)
+  +accept(offer)
+  +reject(offer)
+}
+
+class CounterOfferedState <<ConcreteState>> PLANNED {
+  +name(): String
+  +counter(offer, newTerms)
+  +accept(offer)
+  +reject(offer)
+}
+
+class ItemsLockedState <<ConcreteState>> PLANNED {
+  +name(): String
+  +complete(offer)
+  +cancel(offer)
+}
+
+class CompletedState <<ConcreteState>> PLANNED {
+  +name(): String
+}
+
+class CancelledState <<ConcreteState>> PLANNED {
+  +name(): String
+}
+
+note left of DraftState
+  submit(offer) {
+    offer.changeState(new OfferedState());
+  }
+end note
+
+TradeOffer "1" o-right-> "1" TradeState : -state
+TradeState .right.> TradeOffer : changeState()
+TradeState .right.> IllegalTransitionException : <<throws>>
+
+TradeState <|.. DraftState
+TradeState <|.. OfferedState
+TradeState <|.. CounterOfferedState
+TradeState <|... ItemsLockedState
+TradeState <|... CompletedState
+TradeState <|... CancelledState
+
+@enduml

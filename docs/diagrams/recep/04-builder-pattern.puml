@@ -1,0 +1,123 @@
+@startuml 04-builder-pattern
+title Builder Kalıbı – Takas Sözleşmesi
+
+set separator none
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam nodesep 30
+skinparam ranksep 60
+skinparam legendFontSize 12
+hide empty members
+
+' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' =====================================================================
+package com.takas.application.coordinator {
+  class TradeCoordinator <<Client>> PLANNED
+}
+
+note top of TradeCoordinator
+  TradeContract c = new TradeContractBuilder()
+      .proposer(ali).counterparty(ayse)
+      .offerItem(kilic).requestItem(kalkan)
+      .balance(Money.of(50, "TRY"))
+      .commissionRule(new PercentageCommission(BigDecimal.valueOf(0.05)))
+      .condition(new MinRarityCondition(Rarity.EPIC))
+      .build();
+  TradeOffer offer = new TradeOffer(c);
+end note
+
+package com.takas.application.port {
+  interface InventoryPort <<Colleague>> {
+    +owns(user: User, item: Item): boolean
+  }
+}
+
+note bottom of InventoryPort
+  Sahiplik kontrolü build()'den ÖNCE, TradeCoordinator'da:
+  • her offeredItem için owns(proposer, item)
+  • her requestedItem için owns(counterparty, item)
+  false ise build() çağrılmaz.
+  Domain (builder) port çağıramaz: bağımlılık içe doğru.
+end note
+
+TradeCoordinator .down.> InventoryPort : owns()
+
+' =====================================================================
+package com.takas.domain.trade {
+
+  class TradeContractBuilder <<Builder>> PLANNED {
+    +proposer(user: User): TradeContractBuilder
+    +counterparty(user: User): TradeContractBuilder
+    +offerItem(item: Item): TradeContractBuilder
+    +requestItem(item: Item): TradeContractBuilder
+    +balance(money: Money): TradeContractBuilder
+    +commissionRule(rule: CommissionRule): TradeContractBuilder
+    +condition(c: Condition): TradeContractBuilder
+    +build(): TradeContract
+  }
+
+  note top of TradeContractBuilder
+    build() doğrulamaları → InvalidContractException
+    • boş takas: hiç eşya ve bakiye yok
+    • kendine takas: proposer == counterparty
+  end note
+
+  class TradeContract <<Product>> {
+    -proposer: User
+    -counterparty: User
+    -offeredItems: List<Item>
+    -requestedItems: List<Item>
+    -balance: Money
+  }
+
+  class TradeOffer <<Context>>
+
+  class InvalidContractException PLANNED
+
+  interface CommissionRule <<Strategy>> PLANNED {
+    +calculate(contract: TradeContract): Money
+  }
+  class PercentageCommission PLANNED {
+    -rate: BigDecimal
+  }
+  class FixedCommission PLANNED {
+    -amount: Money
+  }
+
+  interface Condition <<Strategy>> PLANNED {
+    +isSatisfiedBy(contract: TradeContract): boolean
+  }
+  class ExpiryCondition PLANNED {
+    -expiresAt: Instant
+  }
+  class MinRarityCondition PLANNED {
+    -minRarity: Rarity
+  }
+}
+
+' ===================== İlişkiler =====================================
+TradeCoordinator .right.> TradeContractBuilder : <<use>>
+TradeCoordinator ..> TradeOffer : <<create>>
+
+TradeContractBuilder .right.> TradeContract : <<create>>
+TradeContractBuilder ..> InvalidContractException : <<throws>>
+TradeOffer "1" -up-> "1" TradeContract : -contract
+
+TradeContractBuilder "1" --> "0..1" CommissionRule : -commissionRule
+TradeContractBuilder "1" o--> "*" Condition : -conditions
+TradeContract "*" --> "1" CommissionRule : -commissionRule
+TradeContract "1" o--> "*" Condition : -conditions
+
+CommissionRule <|.. PercentageCommission
+CommissionRule <|.. FixedCommission
+Condition <|.. ExpiryCondition
+Condition <|.. MinRarityCondition
+
+@enduml
