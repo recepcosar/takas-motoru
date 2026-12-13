@@ -1,0 +1,126 @@
+@startuml 01-domain-class
+title Takas Motoru – Domain Class Diyagramı
+' Metotlar ve tüm ayrıntılar: 01-domain-class-detayli.puml
+
+set separator none
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam nodesep 40
+skinparam ranksep 80
+skinparam legendFontSize 12
+hide methods
+hide empty members
+
+' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' =====================================================================
+package com.takas.domain.trade {
+
+  class TradeOffer <<Context>> {
+    -id: String
+  }
+
+  interface TradeState <<State>>
+  note bottom of TradeState : Ayrıntı: 03-state-pattern
+
+  class TradeContract <<Product>> {
+    -balance: Money
+  }
+
+  class TradeContractBuilder <<Builder>> PLANNED
+
+  interface CommissionRule <<Strategy>> PLANNED
+  interface Condition <<Strategy>> PLANNED
+
+  class IllegalTransitionException
+  class InvalidContractException PLANNED
+}
+
+' =====================================================================
+package com.takas.domain.model {
+
+  class User <<record>> {
+    -id: String
+    -username: String
+    -reputation: int
+  }
+
+  class Item <<record>> {
+    -name: String
+    -rarity: Rarity
+    -marketValue: Money
+  }
+
+  enum Rarity {
+    COMMON
+    RARE
+    EPIC
+    LEGENDARY
+  }
+
+  class Money <<record>> {
+    -amount: BigDecimal
+    -currency: String
+  }
+
+  class Inventory {
+    -lockedItemIds: Set<String>
+  }
+
+  class Wallet {
+    -balance: Money
+    -held: Money
+  }
+}
+
+' =====================================================================
+package com.takas.domain.event {
+  interface DomainEvent
+  class TradeOffered <<record>>
+  class TradeCompleted <<record>>
+  class TradeCancelled <<record>>
+  class ItemListed <<record>>
+  class PriceDropped <<record>>
+}
+
+' ===================== İlişkiler: trade ===============================
+TradeOffer "1" o-down-> "1" TradeState : -state
+TradeOffer "1" -right-> "1" TradeContract : -contract
+TradeState ..> IllegalTransitionException : <<throws>>
+
+TradeContractBuilder .up.> TradeContract : <<create>>
+TradeContractBuilder ..> InvalidContractException : <<throws>>
+
+TradeContract "*" --> "1" CommissionRule : -commissionRule
+TradeContract "1" o--> "*" Condition : -conditions
+
+' ===================== İlişkiler: trade → model =======================
+TradeContract "*" --> "1" User : -proposer
+TradeContract "*" --> "1" User : -counterparty
+TradeContract "*" --> "*" Item : -offeredItems
+TradeContract "*" --> "*" Item : -requestedItems
+
+' ===================== İlişkiler: model ===============================
+Inventory "*" --> "1" User : -owner
+Inventory "1" o--> "*" Item : -items
+Wallet "1" --> "1" User : -owner
+
+' ===================== İlişkiler: event ===============================
+DomainEvent <|.. TradeOffered
+DomainEvent <|.. TradeCompleted
+DomainEvent <|.. TradeCancelled
+DomainEvent <|.. ItemListed
+DomainEvent <|.. PriceDropped
+
+' Yerleşim: event paketi model paketinin altında (16:9)
+User -[hidden]down-> DomainEvent
+Item -[hidden]down-> DomainEvent
+Money -[hidden]down-> Rarity
+
+@enduml
