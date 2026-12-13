@@ -1,0 +1,90 @@
+@startuml 03-sequence-price-drop
+title Fiyat Düşüşü Bildirimi – PriceTracker.updatePrice()
+' Sınıflar ve metotlar: 02-observer-pattern · Use case: 01-use-case (Fiyat güncelle → Bildirim al)
+' Demo: Ali, Kılıç'ı izliyor; Kılıç'ın fiyatı 100 → 80 TRY düşüyor.
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam defaultFontSize 14
+skinparam noteBackgroundColor #EAF7EA
+skinparam legendFontSize 12
+hide footbox
+autonumber
+
+' Henüz kodu olmayan sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+actor "Fiyat Servisi" as FS
+participant "Main" as Main <<composition root>> PLANNED
+participant "PriceTracker" as PT PLANNED
+participant "PriceDropped" as Event <<record>>
+participant "EventPublisher\n<size:12>(InMemoryEventPublisher)</size>" as Pub <<Subject>> PLANNED
+participant "bildirici\n<size:12>: EventSubscriber</size>" as Sub <<ConcreteObserver>> PLANNED
+participant "Watchlist" as WL PLANNED
+actor "Oyuncu" as Oyuncu
+
+' ===================== 1. Başlangıç: abonelik ve izleme =============
+== 1. Başlangıç ==
+
+Main -> Pub : subscribe(PriceDropped.class, emailNotifier)
+Main -> Pub : subscribe(PriceDropped.class, webSocketNotifier)
+Main -> Pub : subscribe(PriceDropped.class, inAppNotifier)
+hnote over Pub : subscribers[PriceDropped] = 3 bildirici
+
+Oyuncu -> WL : add(user, item)
+hnote over WL : Ali → {Kılıç}
+
+' ===================== 2. Fiyat güncelleme ===========================
+== 2. Fiyat güncelleme ==
+
+FS -> PT : updatePrice(item, newPrice)
+activate PT
+note right of PT
+  oldPrice = lastPrices.get(item)
+  lastPrices.put(item, newPrice)
+end note
+
+alt newPrice < oldPrice (fiyat düştü)
+
+  PT -> Event ** : new PriceDropped(item, oldPrice, newPrice, now)
+  PT -> Pub : publish(event)
+  activate Pub
+
+  loop subscribers.get(PriceDropped.class) içindeki her abone
+    Pub -> Sub : onEvent(event)
+    activate Sub
+    Sub -> WL : watchersOf(item)
+    WL --> Sub : Set<User>
+
+    loop her izleyen kullanıcı
+      Sub -->> Oyuncu : bildirim (konsola yazar)
+    end
+    note right of Sub
+      EmailNotifier     → [E-posta] ...
+      WebSocketNotifier → [WebSocket] ...
+      InAppNotifier     → [Uygulama içi] ...
+      ör. "Kılıç 100 → 80 TRY"
+    end note
+
+    Sub --> Pub : tamam
+    deactivate Sub
+  end
+
+  Pub --> PT : tüm abonelere iletildi
+  deactivate Pub
+
+else newPrice >= oldPrice (fiyat düşmedi)
+
+  hnote over PT : event yayınlanmaz,\naboneler çağrılmaz
+
+end
+
+PT --> FS : fiyat güncellendi
+deactivate PT
+
+@enduml

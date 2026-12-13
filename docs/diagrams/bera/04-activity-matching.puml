@@ -1,0 +1,78 @@
+@startuml 04-activity-matching
+title Eşleştirme Motoru – Öneri Üretme Akışı
+' Use case: 01-use-case (Eşleşme önerisi al) · Kod: application/matching (henüz yok)
+
+skinparam shadowing false
+skinparam defaultFontSize 14
+skinparam titleFontSize 20
+skinparam noteFontSize 13
+skinparam legendFontSize 12
+skinparam activityBackgroundColor #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' ===================== Oyuncu ========================================
+|Oyuncu|
+start
+:MatchCriteria ver
+(istenen nadirlik, fiyat aralığı);
+
+' ===================== MatchmakingService <<Context>> ================
+|MatchmakingService|
+:Açık takas tekliflerini al
+(aday listesi);
+
+while (Sıradaki aday var mı?) is (evet)
+
+  ' --------------- Strategy: her scorer bağımsız puanlar ----------
+  |MatchScorer'lar|
+  fork
+    :RarityScorer
+    nadirlik uyumu;
+  fork again
+    :PriceProximityScorer
+    fiyat aralığına yakınlık;
+  fork again
+    :ReputationScorer
+    teklif sahibinin itibarı;
+  end fork
+  ' Strategy notu: fork'un sağına yerleşir (sonda olunca iki kez çiziliyordu)
+    floating note right
+      **Strategy kalıbı**
+      • MatchmakingService <<Context>>
+      • MatchScorer <<Strategy>>
+      • RarityScorer, PriceProximityScorer,
+        ReputationScorer <<ConcreteStrategy>>
+
+      **Yeni kriter** = MatchScorer'ı uygulayan
+      yeni bir scorer sınıfı. MatchmakingService
+      ve mevcut scorer'lar **değişmez**.
+    end note
+
+  |MatchmakingService|
+  :Ağırlıklı toplam → MatchScore;
+
+  if (MatchScore < eşik?) then (evet)
+    :Adayı ele;
+  else (hayır)
+    :Öneri listesine ekle;
+  endif
+
+endwhile (hayır)
+
+if (Öneri listesi boş mu?) then (evet)
+  |Oyuncu|
+  :"Eşleşme bulunamadı";
+  stop
+else (hayır)
+  |MatchmakingService|
+  :Puana göre sırala (azalan);
+  :İlk N öneriyi seç;
+  |Oyuncu|
+  :Önerileri gör;
+  stop
+endif
+
+@enduml

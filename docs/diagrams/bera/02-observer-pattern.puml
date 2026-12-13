@@ -1,0 +1,143 @@
+@startuml 02-observer-pattern
+title Observer Kalıbı – Olaylar ve Bildirim
+' Abonelikleri Main (Furkan) bağlar: publisher.subscribe(PriceDropped.class, emailNotifier) ...
+' Yerleşim (16:9): üstte arayüzler, altta uygulamaları; sağda olaylar.
+
+set separator none
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontSize 14
+skinparam titleFontSize 20
+skinparam nodesep 35
+skinparam ranksep 70
+skinparam legendFontSize 12
+hide empty members
+
+' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' ===================== Port'lar (🔒 ORTAK, kodu var) ===================
+package com.takas.application.port {
+
+  interface EventSubscriber <<Observer>> {
+    +onEvent(event: DomainEvent)
+  }
+
+  interface EventPublisher <<Subject>> {
+    +publish(event: DomainEvent)
+    +subscribe(eventType: Class<? extends DomainEvent>,\n      subscriber: EventSubscriber)
+  }
+}
+
+' ===================== Adapter: notification (konsola yazar) ==========
+package com.takas.adapter.notification {
+
+  class EmailNotifier <<ConcreteObserver>> PLANNED {
+    -watchlist: Watchlist
+    +onEvent(event: DomainEvent)
+  }
+
+  class WebSocketNotifier <<ConcreteObserver>> PLANNED {
+    -watchlist: Watchlist
+    +onEvent(event: DomainEvent)
+  }
+
+  class InAppNotifier <<ConcreteObserver>> PLANNED {
+    -watchlist: Watchlist
+    +onEvent(event: DomainEvent)
+  }
+}
+
+' ===================== Application: notification =====================
+package com.takas.application.notification {
+
+  class Watchlist PLANNED {
+    -watchedItems: Map<User, Set<Item>>
+    +add(user: User, item: Item)
+    +watchersOf(item: Item): Set<User>
+  }
+
+  class InMemoryEventPublisher <<ConcreteSubject>> PLANNED {
+    -subscribers: Map<Class<?>, List<EventSubscriber>>
+    +publish(event)
+    +subscribe(eventType, subscriber)
+  }
+
+  class PriceTracker PLANNED {
+    -publisher: EventPublisher
+    -lastPrices: Map<Item, Money>
+    +updatePrice(item: Item, newPrice: Money)
+  }
+}
+
+' ===================== Domain: event (kodu var) =======================
+package com.takas.domain.event {
+
+  interface DomainEvent {
+    +occurredAt(): Instant
+  }
+
+  ' Alanlar gizli (slayt için); ayrıntı kodda: domain/event/*.java
+  class PriceDropped <<record>>
+  class ItemListed <<record>>
+  class TradeOffered <<record>>
+  class TradeCompleted <<record>>
+  class TradeCancelled <<record>>
+}
+
+' ===================== İlişkiler ======================================
+' Observer çekirdeği
+EventSubscriber <|.. EmailNotifier
+EventSubscriber <|.. WebSocketNotifier
+EventSubscriber <|.. InAppNotifier
+EventPublisher <|.. InMemoryEventPublisher
+EventSubscriber "*" <--o InMemoryEventPublisher : subscribers\nonEvent()
+
+' Olaylar
+EventPublisher .right.> DomainEvent : yayınlar
+DomainEvent <|.. PriceDropped
+DomainEvent <|.. ItemListed
+DomainEvent <|.. TradeOffered
+DomainEvent <|.. TradeCompleted
+DomainEvent <|.. TradeCancelled
+
+' Fiyat takibi ve alıcı bulma
+EventPublisher <-- PriceTracker : publish()
+PriceTracker .right.> PriceDropped : <<create>>
+EmailNotifier --> Watchlist : watchersOf()
+WebSocketNotifier --> Watchlist : watchersOf()
+InAppNotifier --> Watchlist : watchersOf()
+
+' Yerleşim: olayları 2 sütunlu ızgaraya dizer, çizilmez
+PriceDropped -[hidden]-> TradeOffered
+ItemListed -[hidden]-> TradeCompleted
+TradeOffered -[hidden]-> TradeCancelled
+
+' ===================== Notlar ========================================
+note bottom of InMemoryEventPublisher
+  publish(): sadece o event tipine
+  abone olanların onEvent()'i çağrılır
+end note
+
+note bottom of PriceTracker
+  fiyat düştüyse
+  publish(new PriceDropped(...))
+end note
+
+note bottom of Watchlist
+  Alıcı: PriceDropped, ItemListed → watchersOf(item)
+  Trade* → teklifin iki tarafı
+end note
+
+note top of EmailNotifier #E8F5E9
+  **Open/Closed:** yeni kanal = yeni
+  EventSubscriber sınıfı + subscribe().
+  Mevcut kod **değişmez**.
+end note
+
+@enduml
