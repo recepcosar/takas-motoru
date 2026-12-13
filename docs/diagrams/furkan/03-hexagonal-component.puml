@@ -1,0 +1,87 @@
+@startuml 03-hexagonal-component
+title Takas Motoru – Hexagonal Mimari (Ports & Adapters)
+' Solda driving taraf, ortada application + domain, sağda driven adapter'lar.
+' Gruplar arası tek ok; bağımlılık hep içe doğru, domain hiçbir yere bağımlı değil.
+
+set separator none
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam componentStyle uml2
+skinparam defaultFontSize 16
+skinparam titleFontSize 22
+skinparam arrowFontSize 15
+skinparam arrowThickness 1.5
+skinparam legendFontSize 10
+skinparam nodesep 30
+skinparam ranksep 70
+left to right direction
+
+' Henüz kodu olmayan (sözlükte/planda tanımlı) bileşenler sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom right
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' ===================== Sol: driving taraf =============================
+rectangle "Driving taraf" as Driving #F5F5F5 {
+  actor Oyuncu
+  component "Main" as Main <<composition root>> PLANNED
+}
+
+' ===================== Orta: application + domain =====================
+rectangle "Application  (com.takas.application)" as AppLayer #EAF2FB {
+
+  rectangle "Servisler" as Services {
+    component "coordinator\n--\nTradeCoordinator" as coordinator <<Mediator>> PLANNED
+    component "notification\n--\nInMemoryEventPublisher\nWatchlist, PriceTracker" as appNotification <<ConcreteSubject>> PLANNED
+    component "matching\n--\nMatchmakingService\nMatchScorer" as matching <<Context>> PLANNED
+  }
+
+  package "port" as Ports {
+    interface InventoryPort <<Colleague>>
+    interface WalletPort <<Colleague>>
+    interface SecurityPort <<Colleague>>
+    interface TradeRepository
+    interface EventPublisher <<Subject>>
+    interface EventSubscriber <<Observer>>
+  }
+}
+
+rectangle "Domain  (com.takas.domain)\n<size:13>dışa bağımlılığı yok</size>" as DomainLayer #EAF7EA {
+  component "trade\n--\nTradeOffer <<Context>>\nTradeState <<State>>\nTradeContract <<Product>>" as trade
+  component "event\n--\nDomainEvent\nTradeOffered, TradeCompleted ..." as event
+  component "model\n--\nUser, Item, Inventory\nWallet, Money, Rarity" as model
+}
+
+' ===================== Sağ: driven adapter'lar ========================
+rectangle "Driven adapter'lar  (com.takas.adapter)" as Driven #F5F5F5 {
+  component "persistence" as persistence PLANNED
+  component "security" as security PLANNED
+  component "notification\n--\nEmailNotifier\nWebSocketNotifier\nInAppNotifier" as adNotification <<ConcreteObserver>> PLANNED
+}
+
+' ===================== Gruplar arası oklar (hepsi içe doğru) ==========
+Oyuncu --> Main
+Main ..> Services : <<create>>\nkullanır
+Services ..> Ports : uses
+Ports <|.. Driven : implements
+AppLayer ..> DomainLayer : uses
+
+' Yerleşim (16:9): sütunları sabitler, çizilmez
+Main -[hidden]-> coordinator
+Main -[hidden]-> appNotification
+Main -[hidden]-> matching
+coordinator -[hidden]-> InventoryPort
+appNotification -[hidden]-> EventPublisher
+Main -[hidden]-> trade
+InventoryPort -[hidden]-> WalletPort
+SecurityPort -[hidden]-> EventPublisher
+TradeRepository -[hidden]-> EventSubscriber
+WalletPort -[hidden]-> persistence
+EventPublisher -[hidden]-> security
+EventSubscriber -[hidden]-> adNotification
+trade -[hidden]-> event
+event -[hidden]-> model
+
+@enduml

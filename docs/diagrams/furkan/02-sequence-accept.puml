@@ -1,0 +1,92 @@
+@startuml 02-sequence-accept
+title Takas Kabulü – TradeCoordinator.acceptTrade()
+' Akış: 01-mediator-pattern notu · Durum geçişleri: recep/02-state-machine
+' Kısaltmalar: P = contract.proposer, C = contract.counterparty
+
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+skinparam responseMessageBelowArrow true
+skinparam defaultFontSize 14
+skinparam noteBackgroundColor #EAF7EA
+skinparam legendFontSize 12
+hide footbox
+autonumber
+
+' Henüz kodu olmayan sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+  |<#EAF7EA>   | TradeOffer durum değişimi |
+endlegend
+
+actor Oyuncu
+participant "TradeCoordinator" as TC <<Mediator>> PLANNED
+participant "TradeRepository" as Repo
+participant "InventoryPort" as Inv <<Colleague>>
+participant "WalletPort" as Wal <<Colleague>>
+participant "SecurityPort" as Sec <<Colleague>>
+participant "TradeOffer" as Offer <<Context>>
+participant "EventPublisher" as Pub <<Subject>>
+
+Oyuncu -> TC : acceptTrade(offerId)
+activate TC
+
+TC -> Repo : findById(offerId)
+Repo --> TC : Optional<TradeOffer>
+
+' ===================== 0. Sahiplik kontrolü ==========================
+loop P'nin offeredItems'ı ve C'nin requestedItems'ı
+  TC -> Inv : owns(user, item)
+  Inv --> TC : boolean
+end
+
+alt owns false (eşya artık sahibinde değil)
+
+  TC -> Offer : reject()
+  hnote over Offer : Offered / CounterOffered → Cancelled
+  TC -> Repo : save(offer)
+  TC -> Pub : publish(TradeCancelled: "eşya artık sahibinde değil")
+
+else owns true
+
+  ' =================== 1-2. Kabul, kilit ve bloke ====================
+  TC -> Offer : accept()
+  hnote over Offer : Offered / CounterOffered → ItemsLocked
+  TC -> Inv : lockItems(P, offeredItems)
+  TC -> Inv : lockItems(C, requestedItems)
+  TC -> Wal : hold(P, balance)
+
+  ' =================== 3. Güvenlik kontrolü ==========================
+  loop P ve C
+    TC -> Sec : verify(user, offer)
+    Sec --> TC : boolean
+  end
+
+  alt verify true (güvenlik onayı)
+
+    TC -> Inv : transferItems(P, C, offeredItems)
+    TC -> Inv : transferItems(C, P, requestedItems)
+    TC -> Wal : transfer(P, C, balance)
+    TC -> Offer : complete()
+    hnote over Offer : ItemsLocked → Completed
+    TC -> Repo : save(offer)
+    TC -> Pub : publish(TradeCompleted)
+
+  else verify false (güvenlik reddi)
+
+    TC -> Inv : unlockItems(P, offeredItems)
+    TC -> Inv : unlockItems(C, requestedItems)
+    TC -> Wal : release(P, balance)
+    TC -> Offer : cancel()
+    hnote over Offer : ItemsLocked → Cancelled
+    TC -> Repo : save(offer)
+    TC -> Pub : publish(TradeCancelled: "güvenlik reddi")
+
+  end
+end
+
+TC --> Oyuncu : sonuç (Completed / Cancelled)
+deactivate TC
+
+@enduml

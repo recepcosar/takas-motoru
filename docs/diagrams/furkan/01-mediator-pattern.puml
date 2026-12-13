@@ -1,0 +1,120 @@
+@startuml 01-mediator-pattern
+title Mediator Kalıbı – Takas Koordinasyonu
+
+set separator none
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam nodesep 40
+skinparam ranksep 70
+skinparam legendFontSize 12
+hide empty members
+
+' Henüz kodu olmayan sınıflar sarı renkte
+!define PLANNED #FFF8DC
+
+legend bottom left
+  |<#FFF8DC>   | kodu henüz yok |
+endlegend
+
+' =====================================================================
+package com.takas.application.coordinator {
+
+  class TradeCoordinator <<Mediator>> PLANNED {
+    +acceptTrade(offerId: String)
+    +cancelTrade(offerId: String)
+  }
+}
+
+note left of TradeCoordinator
+  acceptTrade(offerId):
+  0. repository.findById() → inventory.owns() ile
+     iki tarafın eşyaları kontrol
+     false → offer.reject(), publish(TradeCancelled)
+  1. offer.accept()
+  2. inventory.lockItems(), wallet.hold()
+  3. security.verify()
+     true  → transferItems(), transfer(),
+             offer.complete(), publish(TradeCompleted)
+     false → unlockItems(), release(),
+             offer.cancel(), publish(TradeCancelled)
+  İş kuralı yok, sadece sırayı koordine eder.
+end note
+
+' =====================================================================
+package com.takas.domain.trade {
+  class TradeOffer <<Context>> {
+    +accept()
+    +reject()
+    +complete()
+    +cancel()
+  }
+}
+
+' =====================================================================
+package com.takas.application.port {
+
+  interface InventoryPort <<Colleague>> {
+    +owns(user: User, item: Item): boolean
+    +lockItems(owner: User, items: List<Item>)
+    +unlockItems(owner: User, items: List<Item>)
+    +transferItems(from: User, to: User, items: List<Item>)
+  }
+
+  interface WalletPort <<Colleague>> {
+    +hold(user: User, amount: Money)
+    +release(user: User, amount: Money)
+    +transfer(from: User, to: User, amount: Money)
+  }
+
+  interface SecurityPort <<Colleague>> {
+    +verify(user: User, offer: TradeOffer): boolean
+  }
+
+  interface TradeRepository {
+    +save(offer: TradeOffer)
+    +findById(id: String): Optional<TradeOffer>
+  }
+
+  interface EventPublisher <<Subject>> {
+    +publish(event: DomainEvent)
+  }
+}
+
+note bottom of WalletPort
+  Colleague'lar birbirini tanımaz:
+  InventoryPort, WalletPort ve SecurityPort
+  arasında hiçbir ilişki yok.
+  Hepsini sadece TradeCoordinator tanır.
+end note
+
+' =====================================================================
+package com.takas.adapter.persistence {
+  class InMemoryInventoryAdapter <<ConcreteColleague>> PLANNED {
+    -inventories: Map<String, Inventory>
+  }
+  class InMemoryWalletAdapter <<ConcreteColleague>> PLANNED {
+    -wallets: Map<String, Wallet>
+  }
+}
+
+package com.takas.adapter.security {
+  class FakeSecurityAdapter <<ConcreteColleague>> PLANNED {
+    -suspiciousUserIds: Set<String>
+  }
+}
+
+' ===================== Mediator → Colleague'lar =======================
+TradeCoordinator "1" --> "1" InventoryPort : -inventory
+TradeCoordinator "1" --> "1" WalletPort : -wallet
+TradeCoordinator "1" --> "1" SecurityPort : -security
+TradeCoordinator "1" --> "1" TradeRepository : -repository
+TradeCoordinator "1" --> "1" EventPublisher : -events
+TradeCoordinator .up.> TradeOffer : <<use>>
+
+' ===================== Colleague'ların uygulamaları ===================
+InventoryPort <|.. InMemoryInventoryAdapter
+WalletPort <|.. InMemoryWalletAdapter
+SecurityPort <|.. FakeSecurityAdapter
+
+@enduml
