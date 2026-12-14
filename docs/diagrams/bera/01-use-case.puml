@@ -1,0 +1,74 @@
+@startuml 01-use-case
+title Takas Motoru – Use Case Diyagramı
+' Solda birincil aktör (Oyuncu), sağda sistem aktörleri.
+' Akış ayrıntısı: furkan/02-sequence-accept · Durumlar: recep/02-state-machine
+
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam defaultFontSize 16
+skinparam titleFontSize 22
+skinparam arrowFontSize 14
+skinparam arrowThickness 1.5
+skinparam noteFontSize 13
+skinparam nodesep 12
+skinparam ranksep 140
+skinparam legendFontSize 13
+skinparam usecaseBackgroundColor #EAF2FB
+skinparam usecaseBorderColor #4A6FA5
+skinparam actorBorderColor #333333
+left to right direction
+
+' ===================== Aktörler ======================================
+actor "Oyuncu" as Oyuncu
+actor "Fiyat Servisi" as FiyatServisi <<sistem>>
+actor "Güvenlik Servisi" as GuvenlikServisi <<sistem>>
+
+' ===================== Sistem sınırı =================================
+' Sütun 1: Oyuncu'nun use case'leri · Sütun 2: ortak alt adımlar ve sistem tetiklemeli use case
+rectangle "Takas Motoru" as Sistem {
+
+  usecase "Eşleşme önerisi al" as UC_Eslesme
+  usecase "Takas teklifi oluştur" as UC_Olustur
+  usecase "Karşı teklif ver" as UC_Karsi
+  usecase "Teklifi kabul et" as UC_Kabul
+  usecase "Teklifi reddet / iptal et" as UC_Iptal
+  usecase "Watchlist'e eşya ekle" as UC_Watchlist
+  usecase "Bildirim al" as UC_Bildirim
+
+  usecase "Eşya sahipliği\nkontrolü" as UC_Sahiplik #F5F5F5
+  usecase "Güvenlik\ndoğrulaması" as UC_Guvenlik #F5F5F5
+  usecase "Fiyat güncelle" as UC_Fiyat
+}
+
+' ===================== Aktör – use case ilişkileri ===================
+Oyuncu --> UC_Eslesme
+Oyuncu --> UC_Olustur
+Oyuncu --> UC_Karsi
+Oyuncu --> UC_Kabul
+Oyuncu --> UC_Iptal
+Oyuncu --> UC_Watchlist
+Oyuncu --> UC_Bildirim
+
+UC_Guvenlik -- GuvenlikServisi
+UC_Fiyat <-- FiyatServisi
+
+' ===================== <<include>> ===================================
+UC_Olustur ..> UC_Sahiplik : <<include>>
+UC_Karsi ..> UC_Sahiplik : <<include>>
+UC_Kabul ..> UC_Sahiplik : <<include>>
+UC_Kabul ..> UC_Guvenlik : <<include>>
+
+' ===================== <<extend>> ====================================
+' Tek noktalı ok: aynı sütunda alt alta tutar
+UC_Olustur <. UC_Eslesme : <<extend>>
+UC_Kabul <. UC_Iptal : <<extend>>\n[sahiplik yok /\ngüvenlik reddi]
+UC_Bildirim ..> UC_Fiyat : <<extend>>\n[fiyat düştü ve\neşya watchlist'te]
+
+' ===================== Notlar ========================================
+legend bottom right
+  **Bildirim al** TradeOffered, TradeCompleted, TradeCancelled
+  olaylarında da tetiklenir (Observer).
+  **Fiyat güncelle:** PriceTracker fiyatı izler, düşüşte PriceDropped yayınlar.
+endlegend
+
+@enduml
