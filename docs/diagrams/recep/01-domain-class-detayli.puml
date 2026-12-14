@@ -154,15 +154,15 @@ package com.takas.domain.trade {
   class TradeContractBuilder <<Builder>> PLANNED {
     +proposer(user: User): TradeContractBuilder
     +counterparty(user: User): TradeContractBuilder
-    +offeredItem(item: Item): TradeContractBuilder
-    +requestedItem(item: Item): TradeContractBuilder
+    +offerItem(item: Item): TradeContractBuilder
+    +requestItem(item: Item): TradeContractBuilder
     +balance(money: Money): TradeContractBuilder
     +commissionRule(rule: CommissionRule): TradeContractBuilder
     +condition(c: Condition): TradeContractBuilder
     +build(): TradeContract
   }
 
-  interface CommissionRule PLANNED {
+  interface CommissionRule <<Strategy>> PLANNED {
     +calculate(contract: TradeContract): Money
   }
 
@@ -176,7 +176,7 @@ package com.takas.domain.trade {
     +calculate(contract: TradeContract): Money
   }
 
-  interface Condition PLANNED {
+  interface Condition <<Strategy>> PLANNED {
     +isSatisfiedBy(contract: TradeContract): boolean
   }
 
