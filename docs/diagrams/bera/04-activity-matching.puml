@@ -7,11 +7,7 @@ skinparam defaultFontSize 14
 skinparam titleFontSize 20
 skinparam noteFontSize 13
 skinparam legendFontSize 12
-skinparam activityBackgroundColor #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 ' ===================== Oyuncu ========================================
 |Oyuncu|

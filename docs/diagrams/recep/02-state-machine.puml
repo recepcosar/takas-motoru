@@ -10,7 +10,7 @@ CounterOffered --> CounterOffered : counter()
 CounterOffered --> ItemsLocked : accept()
 CounterOffered --> Cancelled : reject() / süre doldu
 ItemsLocked --> Completed : complete() [güvenlik onayı]
-ItemsLocked --> Cancelled : cancel() [güvenlik reddi] / kilitleri aç
+ItemsLocked --> Cancelled : cancel() [güvenlik reddi / yetersiz bakiye] / kilitleri aç
 Completed --> [*]
 Cancelled --> [*]
 @enduml

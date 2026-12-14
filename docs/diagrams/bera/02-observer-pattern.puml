@@ -14,12 +14,7 @@ skinparam ranksep 70
 skinparam legendFontSize 12
 hide empty members
 
-' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 ' ===================== Port'lar (🔒 ORTAK, kodu var) ===================
 package com.takas.application.port {
@@ -37,17 +32,17 @@ package com.takas.application.port {
 ' ===================== Adapter: notification (konsola yazar) ==========
 package com.takas.adapter.notification {
 
-  class EmailNotifier <<ConcreteObserver>> PLANNED {
+  class EmailNotifier <<ConcreteObserver>> {
     -watchlist: Watchlist
     +onEvent(event: DomainEvent)
   }
 
-  class WebSocketNotifier <<ConcreteObserver>> PLANNED {
+  class WebSocketNotifier <<ConcreteObserver>> {
     -watchlist: Watchlist
     +onEvent(event: DomainEvent)
   }
 
-  class InAppNotifier <<ConcreteObserver>> PLANNED {
+  class InAppNotifier <<ConcreteObserver>> {
     -watchlist: Watchlist
     +onEvent(event: DomainEvent)
   }
@@ -56,19 +51,19 @@ package com.takas.adapter.notification {
 ' ===================== Application: notification =====================
 package com.takas.application.notification {
 
-  class Watchlist PLANNED {
+  class Watchlist {
     -watchedItems: Map<User, Set<Item>>
     +add(user: User, item: Item)
     +watchersOf(item: Item): Set<User>
   }
 
-  class InMemoryEventPublisher <<ConcreteSubject>> PLANNED {
+  class InMemoryEventPublisher <<ConcreteSubject>> {
     -subscribers: Map<Class<?>, List<EventSubscriber>>
     +publish(event)
     +subscribe(eventType, subscriber)
   }
 
-  class PriceTracker PLANNED {
+  class PriceTracker {
     -publisher: EventPublisher
     -lastPrices: Map<Item, Money>
     +updatePrice(item: Item, newPrice: Money)

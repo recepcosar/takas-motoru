@@ -8,12 +8,7 @@ skinparam ranksep 70
 skinparam legendFontSize 12
 hide empty members
 
-' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 class TradeOffer <<Context>> {
   +submit()
@@ -51,31 +46,31 @@ class DraftState <<ConcreteState>> {
   +cancel(offer)
 }
 
-class OfferedState <<ConcreteState>> PLANNED {
+class OfferedState <<ConcreteState>> {
   +name(): String
   +counter(offer, newTerms)
   +accept(offer)
   +reject(offer)
 }
 
-class CounterOfferedState <<ConcreteState>> PLANNED {
+class CounterOfferedState <<ConcreteState>> {
   +name(): String
   +counter(offer, newTerms)
   +accept(offer)
   +reject(offer)
 }
 
-class ItemsLockedState <<ConcreteState>> PLANNED {
+class ItemsLockedState <<ConcreteState>> {
   +name(): String
   +complete(offer)
   +cancel(offer)
 }
 
-class CompletedState <<ConcreteState>> PLANNED {
+class CompletedState <<ConcreteState>> {
   +name(): String
 }
 
-class CancelledState <<ConcreteState>> PLANNED {
+class CancelledState <<ConcreteState>> {
   +name(): String
 }
 

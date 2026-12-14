@@ -12,16 +12,13 @@ skinparam legendFontSize 12
 hide footbox
 autonumber
 
-' Henüz kodu olmayan sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
 legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
   |<#EAF7EA>   | TradeOffer durum değişimi |
 endlegend
 
 actor Oyuncu
-participant "TradeCoordinator" as TC <<Mediator>> PLANNED
+participant "TradeCoordinator" as TC <<Mediator>>
 participant "TradeRepository" as Repo
 participant "InventoryPort" as Inv <<Colleague>>
 participant "WalletPort" as Wal <<Colleague>>

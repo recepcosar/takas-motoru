@@ -52,7 +52,7 @@ Eşya sahipliği kontrolü domain'de DEĞİL: TradeCoordinator `build()`'den ön
 | CounterOffered | accept() | ItemsLocked |
 | CounterOffered | reject() / süre doldu | Cancelled |
 | ItemsLocked | complete() [güvenlik onayı] | Completed |
-| ItemsLocked | cancel() [güvenlik reddi] | Cancelled (kilitler açılır) |
+| ItemsLocked | cancel() [güvenlik reddi / yetersiz bakiye] | Cancelled (kilitler açılır) |
 | Completed, Cancelled | – | son durum |
 
 ## Port'lar (`application/port`, 🔒)
@@ -68,13 +68,14 @@ Eşya sahipliği kontrolü domain'de DEĞİL: TradeCoordinator `build()`'den ön
 ## Koordinasyon (Furkan)
 | İsim | Kalıp rolü |
 |---|---|
-| TradeCoordinator | `<<Mediator>>` (Builder diyagramında `<<Client>>`) · metotlar: `createTrade(contract)`, `counterTrade(offerId, newTerms)`, `acceptTrade(offerId)`, `rejectTrade(offerId)`, `cancelTrade(offerId)` |
+| TradeCoordinator | `<<Mediator>>` (Builder diyagramında `<<Client>>`) · metotlar: `createTrade(proposer, counterparty, offeredItems, requestedItems, balance): TradeOffer`, `counterTrade(offerId, offeredItems, requestedItems, balance)`, `acceptTrade(offerId)`, `rejectTrade(offerId)`, `cancelTrade(offerId)` |
 | InventoryPort, WalletPort, SecurityPort | `<<Colleague>>` |
 | InMemoryInventoryAdapter, InMemoryWalletAdapter, FakeSecurityAdapter | `<<ConcreteColleague>>` (`adapter/persistence`, `adapter/security`) |
 | InMemoryTradeRepository | TradeRepository uygulaması (`adapter/persistence`) |
 | Main | `<<composition root>>`: nesneleri oluşturur, birbirine bağlar, demo senaryosunu çalıştırır |
+| NotificationSupport | `adapter/notification` içinde paket-içi yardımcı: üç bildiricinin ortak alıcı bulma ve mesaj kodu |
 
-acceptTrade sırası (02-sequence-accept): findById → owns (false → reject) → accept → lockItems → hold → verify (true → transferItems, transfer, complete / false → unlockItems, release, cancel) → save → publish
+acceptTrade sırası (02-sequence-accept): findById → owns (false → reject) → accept → lockItems → hold (başarısız → unlockItems, cancel) → verify (true → transferItems, transfer, complete / false → unlockItems, release, cancel) → save → publish
 
 ## Olaylar ve Bildirim (Bera)
 | İsim | Kalıp rolü / Not |
@@ -89,7 +90,7 @@ acceptTrade sırası (02-sequence-accept): findById → owns (false → reject) 
 ## Eşleştirme (Bera)
 | İsim | Kalıp rolü |
 |---|---|
-| MatchmakingService | `<<Context>>` (Strategy) · `suggest(criteria, limit): List<MatchScore>` |
+| MatchmakingService | `<<Context>>` (Strategy) · `suggest(criteria, candidates, limit): List<MatchScore>` (adaylar dışarıdan verilir; TradeRepository'de listeleme yok) |
 | MatchScorer | `<<Strategy>>` · `score(offer, criteria): double`, `weight(): double` |
 | RarityScorer, PriceProximityScorer, ReputationScorer | `<<ConcreteStrategy>>` |
 | MatchCriteria | değer nesnesi: wantedRarity, minPrice, maxPrice |

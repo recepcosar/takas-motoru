@@ -12,12 +12,7 @@ skinparam legendFontSize 12
 hide methods
 hide empty members
 
-' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 ' =====================================================================
 package com.takas.domain.trade {
@@ -33,13 +28,13 @@ package com.takas.domain.trade {
     -balance: Money
   }
 
-  class TradeContractBuilder <<Builder>> PLANNED
+  class TradeContractBuilder <<Builder>>
 
-  interface CommissionRule <<Strategy>> PLANNED
-  interface Condition <<Strategy>> PLANNED
+  interface CommissionRule <<Strategy>>
+  interface Condition <<Strategy>>
 
   class IllegalTransitionException
-  class InvalidContractException PLANNED
+  class InvalidContractException
 }
 
 ' =====================================================================
