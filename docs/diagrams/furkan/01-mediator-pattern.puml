@@ -10,17 +10,12 @@ skinparam ranksep 70
 skinparam legendFontSize 12
 hide empty members
 
-' Henüz kodu olmayan sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 ' =====================================================================
 package com.takas.application.coordinator {
 
-  class TradeCoordinator <<Mediator>> PLANNED {
+  class TradeCoordinator <<Mediator>> {
     +createTrade(proposer: User, counterparty: User, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money): TradeOffer
     +counterTrade(offerId: String, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money)
     +acceptTrade(offerId: String)
@@ -110,16 +105,16 @@ end note
 
 ' =====================================================================
 package com.takas.adapter.persistence {
-  class InMemoryInventoryAdapter <<ConcreteColleague>> PLANNED {
+  class InMemoryInventoryAdapter <<ConcreteColleague>> {
     -inventories: Map<String, Inventory>
   }
-  class InMemoryWalletAdapter <<ConcreteColleague>> PLANNED {
+  class InMemoryWalletAdapter <<ConcreteColleague>> {
     -wallets: Map<String, Wallet>
   }
 }
 
 package com.takas.adapter.security {
-  class FakeSecurityAdapter <<ConcreteColleague>> PLANNED {
+  class FakeSecurityAdapter <<ConcreteColleague>> {
     -suspiciousUserIds: Set<String>
   }
 }

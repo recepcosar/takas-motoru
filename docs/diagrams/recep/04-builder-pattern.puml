@@ -10,16 +10,11 @@ skinparam ranksep 60
 skinparam legendFontSize 12
 hide empty members
 
-' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 ' =====================================================================
 package com.takas.application.coordinator {
-  class TradeCoordinator <<Client>> PLANNED
+  class TradeCoordinator <<Client>>
 }
 
 note top of TradeCoordinator
@@ -52,7 +47,7 @@ TradeCoordinator .down.> InventoryPort : owns()
 ' =====================================================================
 package com.takas.domain.trade {
 
-  class TradeContractBuilder <<Builder>> PLANNED {
+  class TradeContractBuilder <<Builder>> {
     +proposer(user: User): TradeContractBuilder
     +counterparty(user: User): TradeContractBuilder
     +offerItem(item: Item): TradeContractBuilder
@@ -79,25 +74,25 @@ package com.takas.domain.trade {
 
   class TradeOffer <<Context>>
 
-  class InvalidContractException PLANNED
+  class InvalidContractException
 
-  interface CommissionRule <<Strategy>> PLANNED {
+  interface CommissionRule <<Strategy>> {
     +calculate(contract: TradeContract): Money
   }
-  class PercentageCommission PLANNED {
+  class PercentageCommission {
     -rate: BigDecimal
   }
-  class FixedCommission PLANNED {
+  class FixedCommission {
     -amount: Money
   }
 
-  interface Condition <<Strategy>> PLANNED {
+  interface Condition <<Strategy>> {
     +isSatisfiedBy(contract: TradeContract): boolean
   }
-  class ExpiryCondition PLANNED {
+  class ExpiryCondition {
     -expiresAt: Instant
   }
-  class MinRarityCondition PLANNED {
+  class MinRarityCondition {
     -minRarity: Rarity
   }
 }

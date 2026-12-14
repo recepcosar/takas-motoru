@@ -12,20 +12,15 @@ skinparam legendFontSize 12
 hide footbox
 autonumber
 
-' Henüz kodu olmayan sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend bottom left
-  |<#FFF8DC>   | kodu henüz yok |
-endlegend
 
 actor "Fiyat Servisi" as FS
-participant "Main" as Main <<composition root>> PLANNED
-participant "PriceTracker" as PT PLANNED
+participant "Main" as Main <<composition root>>
+participant "PriceTracker" as PT
 participant "PriceDropped" as Event <<record>>
-participant "EventPublisher\n<size:12>(InMemoryEventPublisher)</size>" as Pub <<Subject>> PLANNED
-participant "bildirici\n<size:12>: EventSubscriber</size>" as Sub <<ConcreteObserver>> PLANNED
-participant "Watchlist" as WL PLANNED
+participant "EventPublisher\n<size:12>(InMemoryEventPublisher)</size>" as Pub <<Subject>>
+participant "bildirici\n<size:12>: EventSubscriber</size>" as Sub <<ConcreteObserver>>
+participant "Watchlist" as WL
 actor "Oyuncu" as Oyuncu
 
 ' ===================== 1. Başlangıç: abonelik ve izleme =============

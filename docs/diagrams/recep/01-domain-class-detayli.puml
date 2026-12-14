@@ -7,15 +7,7 @@ skinparam packageStyle rectangle
 skinparam shadowing false
 hide empty members
 
-' Henüz kodu olmayan (sözlükte tanımlı) sınıflar sarı renkte
-!define PLANNED #FFF8DC
 
-legend top right
-  |= Renk |= Anlam |
-  | <#FFFFFF> | Repo'da kodu var |
-  | <#FFF8DC> | Sözlükte var, kodu henüz yok |
-  TradeContract.commissionRule ve .conditions alanları da henüz kodda yok.
-endlegend
 
 ' =====================================================================
 package com.takas.domain.model {
@@ -112,31 +104,31 @@ package com.takas.domain.trade {
     +cancel(offer: TradeOffer)
   }
 
-  class OfferedState <<ConcreteState>> PLANNED {
+  class OfferedState <<ConcreteState>> {
     +name(): String
     +counter(offer: TradeOffer, newTerms: TradeContract)
     +accept(offer: TradeOffer)
     +reject(offer: TradeOffer)
   }
 
-  class CounterOfferedState <<ConcreteState>> PLANNED {
+  class CounterOfferedState <<ConcreteState>> {
     +name(): String
     +counter(offer: TradeOffer, newTerms: TradeContract)
     +accept(offer: TradeOffer)
     +reject(offer: TradeOffer)
   }
 
-  class ItemsLockedState <<ConcreteState>> PLANNED {
+  class ItemsLockedState <<ConcreteState>> {
     +name(): String
     +complete(offer: TradeOffer)
     +cancel(offer: TradeOffer)
   }
 
-  class CompletedState <<ConcreteState>> PLANNED {
+  class CompletedState <<ConcreteState>> {
     +name(): String
   }
 
-  class CancelledState <<ConcreteState>> PLANNED {
+  class CancelledState <<ConcreteState>> {
     +name(): String
   }
 
@@ -151,7 +143,7 @@ package com.takas.domain.trade {
     +conditions(): List<Condition>
   }
 
-  class TradeContractBuilder <<Builder>> PLANNED {
+  class TradeContractBuilder <<Builder>> {
     +proposer(user: User): TradeContractBuilder
     +counterparty(user: User): TradeContractBuilder
     +offerItem(item: Item): TradeContractBuilder
@@ -162,30 +154,30 @@ package com.takas.domain.trade {
     +build(): TradeContract
   }
 
-  interface CommissionRule <<Strategy>> PLANNED {
+  interface CommissionRule <<Strategy>> {
     +calculate(contract: TradeContract): Money
   }
 
-  class PercentageCommission PLANNED {
+  class PercentageCommission {
     -rate: BigDecimal
     +calculate(contract: TradeContract): Money
   }
 
-  class FixedCommission PLANNED {
+  class FixedCommission {
     -amount: Money
     +calculate(contract: TradeContract): Money
   }
 
-  interface Condition <<Strategy>> PLANNED {
+  interface Condition <<Strategy>> {
     +isSatisfiedBy(contract: TradeContract): boolean
   }
 
-  class ExpiryCondition PLANNED {
+  class ExpiryCondition {
     -expiresAt: Instant
     +isSatisfiedBy(contract: TradeContract): boolean
   }
 
-  class MinRarityCondition PLANNED {
+  class MinRarityCondition {
     -minRarity: Rarity
     +isSatisfiedBy(contract: TradeContract): boolean
   }
@@ -194,7 +186,7 @@ package com.takas.domain.trade {
     +IllegalTransitionException(state: TradeState, action: String)
   }
 
-  class InvalidContractException PLANNED {
+  class InvalidContractException {
     +InvalidContractException(message: String)
   }
 }
