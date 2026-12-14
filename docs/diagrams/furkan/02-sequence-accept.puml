@@ -57,32 +57,44 @@ else owns true
   TC -> Inv : lockItems(C, requestedItems)
   TC -> Wal : hold(P, balance)
 
-  ' =================== 3. Güvenlik kontrolü ==========================
-  loop P ve C
-    TC -> Sec : verify(user, offer)
-    Sec --> TC : boolean
-  end
-
-  alt verify true (güvenlik onayı)
-
-    TC -> Inv : transferItems(P, C, offeredItems)
-    TC -> Inv : transferItems(C, P, requestedItems)
-    TC -> Wal : transfer(P, C, balance)
-    TC -> Offer : complete()
-    hnote over Offer : ItemsLocked → Completed
-    TC -> Repo : save(offer)
-    TC -> Pub : publish(TradeCompleted)
-
-  else verify false (güvenlik reddi)
+  alt hold başarısız (IllegalStateException: yetersiz bakiye)
 
     TC -> Inv : unlockItems(P, offeredItems)
     TC -> Inv : unlockItems(C, requestedItems)
-    TC -> Wal : release(P, balance)
     TC -> Offer : cancel()
     hnote over Offer : ItemsLocked → Cancelled
     TC -> Repo : save(offer)
-    TC -> Pub : publish(TradeCancelled: "güvenlik reddi")
+    TC -> Pub : publish(TradeCancelled: "yetersiz bakiye")
 
+  else hold başarılı
+
+    ' =================== 3. Güvenlik kontrolü ========================
+    loop P ve C
+      TC -> Sec : verify(user, offer)
+      Sec --> TC : boolean
+    end
+
+    alt verify true (güvenlik onayı)
+
+      TC -> Inv : transferItems(P, C, offeredItems)
+      TC -> Inv : transferItems(C, P, requestedItems)
+      TC -> Wal : transfer(P, C, balance)
+      TC -> Offer : complete()
+      hnote over Offer : ItemsLocked → Completed
+      TC -> Repo : save(offer)
+      TC -> Pub : publish(TradeCompleted)
+
+    else verify false (güvenlik reddi)
+
+      TC -> Inv : unlockItems(P, offeredItems)
+      TC -> Inv : unlockItems(C, requestedItems)
+      TC -> Wal : release(P, balance)
+      TC -> Offer : cancel()
+      hnote over Offer : ItemsLocked → Cancelled
+      TC -> Repo : save(offer)
+      TC -> Pub : publish(TradeCancelled: "güvenlik reddi")
+
+    end
   end
 end
 
