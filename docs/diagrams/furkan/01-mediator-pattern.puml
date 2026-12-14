@@ -21,18 +21,32 @@ endlegend
 package com.takas.application.coordinator {
 
   class TradeCoordinator <<Mediator>> PLANNED {
+    +createTrade(proposer: User, counterparty: User, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money): TradeOffer
+    +counterTrade(offerId: String, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money)
     +acceptTrade(offerId: String)
+    +rejectTrade(offerId: String)
     +cancelTrade(offerId: String)
   }
 }
 
 note left of TradeCoordinator
+  createTrade(...):
+  1. inventory.owns() ile iki tarafın eşyalarını kontrol
+     false → InvalidContractException
+  2. TradeContractBuilder.build()
+  3. new TradeOffer(...) → offer.submit()
+  4. repository.save()
+  5. publish(TradeOffered) + her teklif edilen
+     eşya için publish(ItemListed)
+
   acceptTrade(offerId):
   0. repository.findById() → inventory.owns() ile
      iki tarafın eşyaları kontrol
      false → offer.reject(), publish(TradeCancelled)
   1. offer.accept()
   2. inventory.lockItems(), wallet.hold()
+     hold başarısız → unlockItems(), offer.cancel(),
+             publish(TradeCancelled)
   3. security.verify()
      true  → transferItems(), transfer(),
              offer.complete(), publish(TradeCompleted)
@@ -44,10 +58,16 @@ end note
 ' =====================================================================
 package com.takas.domain.trade {
   class TradeOffer <<Context>> {
+    +submit()
+    +counter(newTerms: TradeContract)
     +accept()
     +reject()
     +complete()
     +cancel()
+  }
+
+  class TradeContractBuilder <<Builder>> {
+    +build(): TradeContract
   }
 }
 
@@ -111,6 +131,7 @@ TradeCoordinator "1" --> "1" SecurityPort : -security
 TradeCoordinator "1" --> "1" TradeRepository : -repository
 TradeCoordinator "1" --> "1" EventPublisher : -events
 TradeCoordinator .up.> TradeOffer : <<use>>
+TradeCoordinator .up.> TradeContractBuilder : <<use>>
 
 ' ===================== Colleague'ların uygulamaları ===================
 InventoryPort <|.. InMemoryInventoryAdapter
