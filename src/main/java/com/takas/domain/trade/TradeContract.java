@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * Builder kalıbı – <<Product>> (Görev 1 – Recep)
- * Sadece TradeContractBuilder.build() ile oluşturulur (constructor package-private).
+ * TODO (Recep): TradeContractBuilder, CommissionRule ve Condition eklenecek; constructor builder'a taşınacak.
  */
 public class TradeContract {
     private final User proposer;
@@ -15,25 +15,18 @@ public class TradeContract {
     private final List<Item> offeredItems;
     private final List<Item> requestedItems;
     private final Money balance;
-    private final CommissionRule commissionRule;
-    private final List<Condition> conditions;
 
-    TradeContract(User proposer, User counterparty, List<Item> offeredItems, List<Item> requestedItems,
-                  Money balance, CommissionRule commissionRule, List<Condition> conditions) {
+    TradeContract(User proposer, User counterparty, List<Item> offeredItems, List<Item> requestedItems, Money balance) {
         this.proposer = proposer;
         this.counterparty = counterparty;
         this.offeredItems = List.copyOf(offeredItems);
         this.requestedItems = List.copyOf(requestedItems);
         this.balance = balance;
-        this.commissionRule = commissionRule;
-        this.conditions = List.copyOf(conditions);
     }
 
-    public User proposer()                { return proposer; }
-    public User counterparty()            { return counterparty; }
-    public List<Item> offeredItems()      { return offeredItems; }
-    public List<Item> requestedItems()    { return requestedItems; }
-    public Money balance()                { return balance; }
-    public CommissionRule commissionRule(){ return commissionRule; }
-    public List<Condition> conditions()   { return conditions; }
+    public User proposer()            { return proposer; }
+    public User counterparty()        { return counterparty; }
+    public List<Item> offeredItems()  { return offeredItems; }
+    public List<Item> requestedItems(){ return requestedItems; }
+    public Money balance()            { return balance; }
 }
