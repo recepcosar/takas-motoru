@@ -12,5 +12,7 @@ public class FakeSecurityAdapter implements SecurityPort {
 
     public void markSuspicious(User user) { suspiciousUserIds.add(user.id()); }
 
+    public void clearSuspicious(User user) { suspiciousUserIds.remove(user.id()); }
+
     @Override public boolean verify(User user, TradeOffer offer) { return !suspiciousUserIds.contains(user.id()); }
 }

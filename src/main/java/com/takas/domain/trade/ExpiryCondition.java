@@ -14,5 +14,8 @@ public class ExpiryCondition implements Condition {
     @Override
     public boolean isSatisfiedBy(TradeContract contract) { return Instant.now().isBefore(expiresAt); }
 
+    @Override
+    public String failureReason() { return "süre doldu"; }
+
     public Instant expiresAt() { return expiresAt; }
 }

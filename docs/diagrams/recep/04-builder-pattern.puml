@@ -70,6 +70,8 @@ package com.takas.domain.trade {
     -offeredItems: List<Item>
     -requestedItems: List<Item>
     -balance: Money
+    +commission(): Money
+    +unmetCondition(): Optional<Condition>
   }
 
   class TradeOffer <<Context>>
@@ -88,6 +90,7 @@ package com.takas.domain.trade {
 
   interface Condition <<Strategy>> {
     +isSatisfiedBy(contract: TradeContract): boolean
+    +failureReason(): String
   }
   class ExpiryCondition {
     -expiresAt: Instant

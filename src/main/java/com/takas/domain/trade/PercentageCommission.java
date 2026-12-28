@@ -3,10 +3,11 @@ package com.takas.domain.trade;
 import com.takas.domain.model.Item;
 import com.takas.domain.model.Money;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * Yüzdelik komisyon: rate × işlem değeri.
- * İşlem değeri = teklif edilen eşyaların piyasa değeri + bakiye.
+ * İşlem değeri = teklif edilen eşyaların piyasa değeri + bakiye. Sonuç kuruşa yuvarlanır.
  */
 public class PercentageCommission implements CommissionRule {
     private final BigDecimal rate;
@@ -22,7 +23,7 @@ public class PercentageCommission implements CommissionRule {
         for (Item item : contract.offeredItems()) {
             base = base.add(item.marketValue());
         }
-        return new Money(base.amount().multiply(rate), base.currency());
+        return new Money(base.amount().multiply(rate).setScale(2, RoundingMode.HALF_UP), base.currency());
     }
 
     public BigDecimal rate() { return rate; }
