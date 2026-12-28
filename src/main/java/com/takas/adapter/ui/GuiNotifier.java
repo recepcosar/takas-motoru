@@ -39,9 +39,9 @@ public class GuiNotifier implements EventSubscriber {
 
     @Override
     public void onEvent(DomainEvent event) {
-        String time = "── [" + TIME.format(event.occurredAt()) + "] ";
+        String time = "\n" + TIME.format(event.occurredAt()) + "  ";
         String type = event.getClass().getSimpleName();
-        String detail = ": " + describe(event) + " ──\n";
+        String detail = "\n" + describe(event) + "\n";
         Color color = colorOf(event);
         // Swing bileşenleri sadece Event Dispatch Thread üzerinde güncellenir.
         SwingUtilities.invokeLater(() -> {
@@ -75,7 +75,11 @@ public class GuiNotifier implements EventSubscriber {
 
     private static String describe(DomainEvent event) {
         if (event instanceof TradeOffered e) return route(e.offer()) + " [" + e.offer().stateName() + "]";
-        if (event instanceof TradeCompleted e) return route(e.offer());
+        if (event instanceof TradeCompleted e) {
+            Money commission = e.offer().contract().commission();
+            return route(e.offer()) + (commission.amount().signum() == 0 ? ""
+                    : "\nKomisyon " + amount(commission) + " " + commission.currency() + " → Platform");
+        }
         if (event instanceof TradeCancelled e) return route(e.offer()) + " – " + e.reason();
         if (event instanceof ItemListed e) return e.item().name() + " (sahibi: " + e.owner().username() + ")";
         if (event instanceof PriceDropped e) {
@@ -86,7 +90,7 @@ public class GuiNotifier implements EventSubscriber {
 
     private static String route(TradeOffer offer) {
         return "#" + offer.id().substring(0, 8) + " "
-                + offer.contract().proposer().username() + " (" + items(offer.contract().offeredItems()) + ") ⇄ "
+                + offer.contract().proposer().username() + " (" + items(offer.contract().offeredItems()) + ") ↔ "
                 + offer.contract().counterparty().username() + " (" + items(offer.contract().requestedItems()) + ")";
     }
 

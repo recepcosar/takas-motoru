@@ -12,18 +12,24 @@ import com.takas.domain.event.TradeOffered;
 import com.takas.domain.model.Item;
 import com.takas.domain.model.Money;
 import com.takas.domain.model.User;
+import com.takas.domain.trade.CommissionRule;
+import com.takas.domain.trade.Condition;
 import com.takas.domain.trade.InvalidContractException;
 import com.takas.domain.trade.TradeContract;
 import com.takas.domain.trade.TradeContractBuilder;
 import com.takas.domain.trade.TradeOffer;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Mediator kalıbı – <<Mediator>> (Görev 2 – Furkan)
  * İş kuralı içermez; port ve TradeOffer çağrılarının sırasını koordine eder.
  */
 public class TradeCoordinator {
+    /** Komisyonun yattığı hesap. Komisyonlu takas için bu kullanıcının da cüzdanı kayıtlı olmalı. */
+    public static final User PLATFORM = new User("platform", "Platform", 100);
+
     private final InventoryPort inventory;
     private final WalletPort wallet;
     private final SecurityPort security;
@@ -41,14 +47,23 @@ public class TradeCoordinator {
 
     public TradeOffer createTrade(User proposer, User counterparty, List<Item> offeredItems,
                                   List<Item> requestedItems, Money balance) {
+        return createTrade(proposer, counterparty, offeredItems, requestedItems, balance, null, List.of());
+    }
+
+    /** Komisyon kuralı ve şartlarıyla birlikte teklif oluşturur. */
+    public TradeOffer createTrade(User proposer, User counterparty, List<Item> offeredItems,
+                                  List<Item> requestedItems, Money balance,
+                                  CommissionRule commissionRule, List<Condition> conditions) {
         requireOwnership(proposer, offeredItems, counterparty, requestedItems);
 
         TradeContractBuilder builder = new TradeContractBuilder()
                 .proposer(proposer)
                 .counterparty(counterparty)
-                .balance(balance);
+                .balance(balance)
+                .commissionRule(commissionRule);
         offeredItems.forEach(builder::offerItem);
         requestedItems.forEach(builder::requestItem);
+        conditions.forEach(builder::condition);
         TradeContract contract = builder.build();
 
         TradeOffer offer = new TradeOffer(contract);
@@ -89,6 +104,8 @@ public class TradeCoordinator {
         List<Item> offeredItems = contract.offeredItems();
         List<Item> requestedItems = contract.requestedItems();
         Money balance = contract.balance();
+        Money commission = contract.commission();
+        Money total = balance.add(commission);   // teklif edenden çıkacak toplam
 
         // 0. Sahiplik kontrolü
         if (!ownsAll(proposer, offeredItems) || !ownsAll(counterparty, requestedItems)) {
@@ -97,13 +114,15 @@ public class TradeCoordinator {
             events.publish(new TradeCancelled(offer, "eşya artık sahibinde değil", Instant.now()));
             return;
         }
+        // Şart kontrolü: kuralı sözleşme bilir, burada sadece sorulur
+        if (rejectIfConditionUnmet(offer)) return;
 
         // 1-2. Kabul, kilit ve bloke
         offer.accept();
         inventory.lockItems(proposer, offeredItems);
         inventory.lockItems(counterparty, requestedItems);
         try {
-            wallet.hold(proposer, balance);
+            wallet.hold(proposer, total);
         } catch (IllegalStateException e) {
             // Telafi: bloke başarısız, hold yapılmadığı için release gerekmez
             inventory.unlockItems(proposer, offeredItems);
@@ -122,17 +141,23 @@ public class TradeCoordinator {
             inventory.transferItems(proposer, counterparty, offeredItems);
             inventory.transferItems(counterparty, proposer, requestedItems);
             wallet.transfer(proposer, counterparty, balance);
+            if (commission.amount().signum() > 0) wallet.transfer(proposer, PLATFORM, commission);
             offer.complete();
             repository.save(offer);
             events.publish(new TradeCompleted(offer, Instant.now()));
         } else {
             inventory.unlockItems(proposer, offeredItems);
             inventory.unlockItems(counterparty, requestedItems);
-            wallet.release(proposer, balance);
+            wallet.release(proposer, total);
             offer.cancel();
             repository.save(offer);
             events.publish(new TradeCancelled(offer, "güvenlik reddi", Instant.now()));
         }
+    }
+
+    /** Süresi dolan teklifi kapatır; şartları hâlâ sağlanıyorsa bir şey yapmaz. */
+    public void expireTrade(String offerId) {
+        rejectIfConditionUnmet(find(offerId));
     }
 
     public void rejectTrade(String offerId) {
@@ -147,6 +172,15 @@ public class TradeCoordinator {
         offer.cancel();
         repository.save(offer);
         events.publish(new TradeCancelled(offer, "iptal edildi", Instant.now()));
+    }
+
+    private boolean rejectIfConditionUnmet(TradeOffer offer) {
+        Optional<Condition> unmet = offer.contract().unmetCondition();
+        if (unmet.isEmpty()) return false;
+        offer.reject();
+        repository.save(offer);
+        events.publish(new TradeCancelled(offer, unmet.get().failureReason(), Instant.now()));
+        return true;
     }
 
     private TradeOffer find(String offerId) {

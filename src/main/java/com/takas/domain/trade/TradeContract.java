@@ -4,6 +4,7 @@ import com.takas.domain.model.Item;
 import com.takas.domain.model.Money;
 import com.takas.domain.model.User;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Builder kalıbı – <<Product>> (Görev 1 – Recep)
@@ -36,4 +37,12 @@ public class TradeContract {
     public Money balance()                { return balance; }
     public CommissionRule commissionRule(){ return commissionRule; }
     public List<Condition> conditions()   { return conditions; }
+
+    /** Teklif edenin ödeyeceği komisyon; tutarı seçilen CommissionRule hesaplar. */
+    public Money commission()             { return commissionRule.calculate(this); }
+
+    /** Sağlanmayan ilk şart; hepsi sağlanıyorsa boş. */
+    public Optional<Condition> unmetCondition() {
+        return conditions.stream().filter(c -> !c.isSatisfiedBy(this)).findFirst();
+    }
 }

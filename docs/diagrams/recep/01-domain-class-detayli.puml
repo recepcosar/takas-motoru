@@ -141,6 +141,8 @@ package com.takas.domain.trade {
     +balance(): Money
     +commissionRule(): CommissionRule
     +conditions(): List<Condition>
+    +commission(): Money
+    +unmetCondition(): Optional<Condition>
   }
 
   class TradeContractBuilder <<Builder>> {
@@ -170,16 +172,19 @@ package com.takas.domain.trade {
 
   interface Condition <<Strategy>> {
     +isSatisfiedBy(contract: TradeContract): boolean
+    +failureReason(): String
   }
 
   class ExpiryCondition {
     -expiresAt: Instant
     +isSatisfiedBy(contract: TradeContract): boolean
+    +failureReason(): String
   }
 
   class MinRarityCondition {
     -minRarity: Rarity
     +isSatisfiedBy(contract: TradeContract): boolean
+    +failureReason(): String
   }
 
   class IllegalTransitionException {

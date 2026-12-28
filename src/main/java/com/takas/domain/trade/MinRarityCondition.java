@@ -20,5 +20,8 @@ public class MinRarityCondition implements Condition {
                 .allMatch(r -> r.compareTo(minRarity) >= 0);
     }
 
+    @Override
+    public String failureReason() { return "nadirlik şartı sağlanmıyor"; }
+
     public Rarity minRarity() { return minRarity; }
 }

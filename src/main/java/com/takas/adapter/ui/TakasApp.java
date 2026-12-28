@@ -28,23 +28,31 @@ import com.takas.domain.model.Money;
 import com.takas.domain.model.Rarity;
 import com.takas.domain.model.User;
 import com.takas.domain.model.Wallet;
+import com.takas.domain.trade.CommissionRule;
+import com.takas.domain.trade.Condition;
 import com.takas.domain.trade.CounterOfferedState;
+import com.takas.domain.trade.ExpiryCondition;
+import com.takas.domain.trade.FixedCommission;
 import com.takas.domain.trade.IllegalTransitionException;
 import com.takas.domain.trade.InvalidContractException;
+import com.takas.domain.trade.MinRarityCondition;
 import com.takas.domain.trade.OfferedState;
+import com.takas.domain.trade.PercentageCommission;
 import com.takas.domain.trade.TradeContract;
+import com.takas.domain.trade.TradeContractBuilder;
 import com.takas.domain.trade.TradeOffer;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
-import java.awt.Graphics;
+import java.awt.GradientPaint;
 import java.awt.Graphics2D;
+import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -54,14 +62,16 @@ import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,10 +79,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.swing.Box;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
+import javax.swing.DefaultListSelectionModel;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -84,13 +97,14 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextPane;
+import javax.swing.ListCellRenderer;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.UIManager;
 import javax.swing.UnsupportedLookAndFeelException;
 import javax.swing.border.AbstractBorder;
@@ -105,7 +119,6 @@ import javax.swing.plaf.FontUIResource;
 import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicSpinnerUI;
-import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.plaf.metal.DefaultMetalTheme;
 import javax.swing.plaf.metal.MetalLookAndFeel;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -135,6 +148,7 @@ public class TakasApp {
 
     private final Map<User, Inventory> inventories = new LinkedHashMap<>();
     private final Map<User, Wallet> wallets = new LinkedHashMap<>();
+    private final Wallet platformWallet = new Wallet(TradeCoordinator.PLATFORM, Money.of(0, TRY));   // komisyonlar buraya yatar
 
     // ----- Çekirdek -----
     private final InMemoryEventPublisher events = new InMemoryEventPublisher();
@@ -149,13 +163,28 @@ public class TakasApp {
     private final List<TradeOffer> offers = new ArrayList<>();      // TradeRepository'de findAll yok; arayüz kendi tutar
     private final Map<Item, Money> lastPrices = new LinkedHashMap<>();
     private final Set<User> suspicious = new LinkedHashSet<>();    // FakeSecurityAdapter sorgu metodu sunmuyor; arayüz kendi tutar
-    private User selectedUser;                                      // Envanter kartlarında seçili kullanıcı
+    private final Set<String> countered = new LinkedHashSet<>();   // karşı teklif görmüş takasların kimliği (akış çizimi için)
+    private final Map<String, String> cancelReasons = new LinkedHashMap<>();
     private final JTextPane notifications = new JTextPane();
 
+    private Runnable matchRefresh = () -> { };                     // son Öner aramasını tazeler
+
     private JFrame frame;
-    private JTabbedPane tabs;
-    private ModernButton themeButton;
+    private final CardLayout pages = new CardLayout();
+    private final JPanel pageHost = new JPanel(pages);
+    private final List<NavButton> nav = new ArrayList<>();
+    private final ThemedLabel pageTitle = new ThemedLabel(" ", Font.BOLD, 24, false);
+    private final ThemedLabel pageSubtitle = new ThemedLabel(" ", Font.PLAIN, 13, true);
+    private NavButton themeButton;
     private final JPanel userCards = new JPanel(new GridLayout(1, 3, 16, 16));
+    private final StatTile openTile = new StatTile("Açık teklif", "Teklif Edildi");
+    private final StatTile doneTile = new StatTile("Tamamlanan", "Tamamlandı");
+    private final StatTile cancelledTile = new StatTile("İptal edilen", "İptal Edildi");
+    private final StatTile watchTile = new StatTile("İzlenen eşya", "Karşı Teklif");
+    private final StatTile incomeTile = new StatTile("TRY komisyon", "Tamamlandı");
+    private final FlowView lastFlow = new FlowView();       // Genel Bakış: son teklif
+    private final FlowView selectedFlow = new FlowView();   // Teklifler: seçili teklif
+    private final ThemedLabel selectedTerms = new ThemedLabel(" ", Font.PLAIN, 13, false);   // komisyon, süre, nadirlik
     private final DefaultTableModel offerModel = table("No", "ID", "Teklif Eden", "Verilen", "Karşı Taraf", "İstenen", "Bakiye", "DURUM");
     private final DefaultTableModel priceModel = table("Eşya", "Nadirlik", "Piyasa Değeri", "Son Fiyat", "İzleyenler");
     private final DefaultTableModel matchModel = table("Sıra", "ID", "Teklif Eden", "Verilen", "İstenen", "DURUM", "Puan");
@@ -182,6 +211,7 @@ public class TakasApp {
         inventories.values().forEach(inventoryAdapter::register);
         InMemoryWalletAdapter walletAdapter = new InMemoryWalletAdapter();
         wallets.values().forEach(walletAdapter::register);
+        walletAdapter.register(platformWallet);
 
         // Bildiricilerin System.out çıktısı Bildirimler paneline akar
         System.setOut(new PrintStream(new LogOutputStream(notifications), true, StandardCharsets.UTF_8));
@@ -193,6 +223,10 @@ public class TakasApp {
         events.subscribe(TradeCancelled.class, gui);
         events.subscribe(ItemListed.class, gui);
         events.subscribe(PriceDropped.class, gui);
+
+        // Akış çiziminde iptal nedenini göstermek için
+        events.subscribe(TradeCancelled.class,
+                e -> cancelReasons.put(((TradeCancelled) e).offer().id(), ((TradeCancelled) e).reason()));
 
         // Konsol bildiricileri Main'deki gibi
         EmailNotifier email = new EmailNotifier(watchlist);
@@ -221,6 +255,11 @@ public class TakasApp {
         suspicious.add(user);
     }
 
+    private void clearSuspicious(User user) {
+        security.clearSuspicious(user);
+        suspicious.remove(user);
+    }
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             installTheme(LIGHT);   // bileşenler oluşturulmadan önce
@@ -228,60 +267,106 @@ public class TakasApp {
         });
     }
 
+    private static final String[][] PAGES = {
+        {"Genel Bakış", "Kullanıcılar, eşyaları ve cüzdanları"},
+        {"Teklif Oluştur", "Eşyaların üstüne tıklayarak seçin"},
+        {"Teklifler", "Bir teklif seçip işlem yapın"},
+        {"Fiyat & İzleme", "Fiyat düşünce eşyayı izleyenlere bildirim gider"},
+        {"Eşleşme", "Açık teklifler nadirlik, fiyat yakınlığı ve itibara göre puanlanır"},
+    };
+
     private void show() {
         frame = new JFrame("Takas Motoru");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
-        tabs = new JTabbedPane();
-        tabs.setOpaque(true);
-        tabs.addTab("Envanter", inventoryTab());
-        tabs.addTab("Teklif Oluştur", createOfferTab());
-        tabs.addTab("Teklifler", offersTab());
-        tabs.addTab("Fiyat & İzleme", priceTab());
-        tabs.addTab("Eşleşme", matchTab());
-
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, notificationSection());
-        split.setResizeWeight(0.68);
-        split.setContinuousLayout(true);
-
-        frame.add(header(), BorderLayout.NORTH);
-        frame.add(split, BorderLayout.CENTER);
-
-        refreshAll();
-        frame.setSize(new Dimension(1120, 800));
-        frame.setMinimumSize(new Dimension(900, 640));
-        frame.setLocationRelativeTo(null);
-        frame.setVisible(true);
-    }
-
-    // ===== Başlık şeridi ve tema geçişi =====
-    private JComponent header() {
-        JPanel header = new JPanel(new BorderLayout()) {
-            @Override protected void paintComponent(Graphics g) {
-                g.setColor(P.surface);
-                g.fillRect(0, 0, getWidth(), getHeight());
-            }
-        };
-        header.setOpaque(true);
-        header.setBorder(new EmptyBorder(18, 24, 10, 24));
+        JComponent[] contents = {overviewPage(), createOfferTab(), offersTab(), priceTab(), matchTab()};
+        for (int i = 0; i < contents.length; i++) pageHost.add(contents[i], String.valueOf(i));
 
         JPanel titles = clear(new JPanel(new GridLayout(2, 1, 0, 2)));
-        titles.add(new ThemedLabel("Takas Motoru", Font.BOLD, 22, false));
-        titles.add(new ThemedLabel("Dijital Envanter, Takas ve Eşleştirme", Font.PLAIN, 12, true));
+        titles.setBorder(new EmptyBorder(20, 20, 4, 20));
+        titles.add(pageTitle);
+        titles.add(pageSubtitle);
+        JPanel main = new JPanel(new BorderLayout());
+        main.add(titles, BorderLayout.NORTH);
+        main.add(pageHost, BorderLayout.CENTER);
+        main.setMinimumSize(new Dimension(620, 0));
 
-        themeButton = new ModernButton("Koyu Tema", Kind.SECONDARY);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, main, notificationSection());
+        split.setResizeWeight(0.85);
+        split.setContinuousLayout(true);
+
+        frame.add(sidebar(), BorderLayout.WEST);
+        frame.add(split, BorderLayout.CENTER);
+
+        showPage(0);
+        refreshAll();
+        frame.setSize(new Dimension(1440, 860));
+        frame.setMinimumSize(new Dimension(1100, 640));
+        frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+        frame.setLocationRelativeTo(null);
+        frame.setVisible(true);
+        new Timer(1000, e -> tick()).start();
+    }
+
+    /** Her saniye: geri sayımı günceller, süresi dolan açık teklifi kapattırır. */
+    private void tick() {
+        List<TradeOffer> expired = offers.stream().filter(o -> isOpen(o) && isExpired(o)).collect(Collectors.toList());
+        if (expired.isEmpty()) selectedTerms.setText(termsOf(selectedOffer()));
+        else run(() -> expired.forEach(o -> coordinator.expireTrade(o.id())));
+    }
+
+    // ===== Yan menü ve tema geçişi =====
+    private JComponent sidebar() {
+        JPanel side = new JPanel(new BorderLayout()) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = smooth(g);
+                g2.setPaint(new GradientPaint(0, 0, SIDE_TOP, 0, getHeight(), SIDE_BOTTOM));
+                g2.fillRect(0, 0, getWidth(), getHeight());
+                g2.dispose();
+            }
+        };
+        side.setBorder(new EmptyBorder(22, 14, 18, 14));
+        side.setPreferredSize(new Dimension(SCREEN >= 1450 ? 236 : 190, 0));
+
+        JLabel name = new JLabel("Takas Motoru", new LogoIcon(), SwingConstants.LEFT) {
+            @Override public Color getForeground() { return Color.WHITE; }
+        };
+        name.setFont(font(Font.BOLD, 17));
+        name.setIconTextGap(12);
+        name.setBorder(new EmptyBorder(0, 6, 26, 0));
+
+        JPanel menu = clear(new JPanel(new GridLayout(0, 1, 0, 6)));
+        for (int i = 0; i < PAGES.length; i++) {
+            int index = i;
+            NavButton b = new NavButton(PAGES[i][0], i);
+            b.addActionListener(e -> showPage(index));
+            nav.add(b);
+            menu.add(b);
+        }
+        JPanel top = clear(new JPanel(new BorderLayout()));
+        top.add(name, BorderLayout.NORTH);
+        top.add(menu, BorderLayout.CENTER);
+
+        themeButton = new NavButton("Koyu tema", 5);
         themeButton.addActionListener(e -> toggleTheme());
+        side.add(top, BorderLayout.NORTH);
+        side.add(themeButton, BorderLayout.SOUTH);
+        return side;
+    }
 
-        header.add(titles, BorderLayout.WEST);
-        header.add(centered(themeButton), BorderLayout.EAST);
-        return header;
+    private void showPage(int index) {
+        for (int i = 0; i < nav.size(); i++) nav.get(i).active = i == index;
+        nav.forEach(Component::repaint);
+        pageTitle.setText(PAGES[index][0]);
+        pageSubtitle.setText(PAGES[index][1]);
+        pages.show(pageHost, String.valueOf(index));
     }
 
     private void toggleTheme() {
         installTheme(P.dark ? LIGHT : DARK);
         SwingUtilities.updateComponentTreeUI(frame);     // tüm bileşenler yeni temayla anında yeniden kurulur
         for (JTable t : List.of(offerTable, priceTable, matchTable)) applyTableStyle(t);
-        themeButton.setText(P.dark ? "Açık Tema" : "Koyu Tema");
+        themeButton.setText(P.dark ? "Açık tema" : "Koyu tema");
         refreshAll();
         frame.repaint();
     }
@@ -291,7 +376,7 @@ public class TakasApp {
         notifications.setEditable(false);
         notifications.setBackground(LOG_BG);
         notifications.setForeground(GuiNotifier.TEXT);
-        notifications.setFont(monoFont(12));
+        notifications.setFont(monoFont(13));
         notifications.setSelectionColor(new Color(0x1E3A5F));
         notifications.setBorder(new EmptyBorder(2, 4, 2, 4));
 
@@ -305,90 +390,100 @@ public class TakasApp {
         box.setBorder(new EmptyBorder(10, 12, 10, 6));
         box.add(scroll);
 
-        JPanel section = new JPanel(new BorderLayout(0, 8));
-        section.setBorder(new EmptyBorder(6, 16, 16, 16));
-        section.add(row(new ThemedLabel("Bildirimler", Font.BOLD, 14, false),
-                new ThemedLabel("Olaylar ve bildiricilerin (e-posta, WebSocket, uygulama içi) çıktıları", Font.PLAIN, 12, true)),
-                BorderLayout.NORTH);
+        JPanel section = new JPanel(new BorderLayout(0, 12));
+        section.setBorder(new EmptyBorder(20, 6, 20, 20));
+        JPanel head = clear(new JPanel(new GridLayout(2, 1, 0, 2)));
+        head.add(new ThemedLabel("Bildirimler", Font.BOLD, 16, false));
+        head.add(new ThemedLabel("Olaylar, e-posta, WebSocket, uygulama içi", Font.PLAIN, 12, true));
+        section.add(head, BorderLayout.NORTH);
         section.add(box, BorderLayout.CENTER);
-        section.setMinimumSize(new Dimension(0, 120));
+        section.setMinimumSize(new Dimension(240, 0));
+        section.setPreferredSize(new Dimension(Math.max(250, SCREEN / 5), 0));
         return section;
     }
 
-    // ===== 1. Envanter =====
-    private JComponent inventoryTab() {
+    // ===== 1. Genel Bakış =====
+    private JComponent overviewPage() {
         userCards.setOpaque(false);
-        ModernButton mark = new ModernButton("Seçili kullanıcıyı şüpheli işaretle", Kind.DANGER);
-        mark.addActionListener(e -> {
-            if (selectedUser == null) {
-                info("Önce bir kullanıcı kartı seçin.", "Kullanıcı seçilmedi");
-                return;
-            }
-            run(() -> markSuspicious(selectedUser));
-        });
+        ModernButton create = new ModernButton("Teklif oluştur", Kind.PRIMARY);
+        create.addActionListener(e -> showPage(1));
+        JPanel flow = clear(new JPanel(new BorderLayout(16, 0)));
+        flow.add(lastFlow, BorderLayout.CENTER);
+        flow.add(centered(create), BorderLayout.EAST);
 
-        JPanel top = clear(new JPanel(new BorderLayout(0, 16)));
-        top.add(userCards, BorderLayout.NORTH);
-        top.add(row(mark, new ThemedLabel("Kullanıcı seçmek için karta tıklayın.", Font.PLAIN, 12, true)),
-                BorderLayout.CENTER);
-        JPanel panel = clear(new JPanel(new BorderLayout()));
-        panel.add(top, BorderLayout.NORTH);
+        JPanel panel = clear(new JPanel(new BorderLayout(0, 16)));
+        panel.add(grid(16, openTile, doneTile, cancelledTile, watchTile, incomeTile), BorderLayout.NORTH);
+        panel.add(userCards, BorderLayout.CENTER);
+        panel.add(card("Son teklifin yolculuğu", null, flow), BorderLayout.SOUTH);
         return page(panel);
     }
 
-    private void refreshInventory() {
+    private void refreshOverview() {
+        openTile.value(offers.stream().filter(TakasApp::isOpen).count());
+        doneTile.value(offers.stream().filter(o -> o.stateName().equals("Tamamlandı")).count());
+        cancelledTile.value(offers.stream().filter(o -> o.stateName().equals("İptal Edildi")).count());
+        watchTile.value(allItems.stream().filter(i -> !watchlist.watchersOf(i).isEmpty()).count());
+        incomeTile.text(platformWallet.balance().amount().stripTrailingZeros().toPlainString());
+        show(lastFlow, offers.isEmpty() ? null : offers.get(offers.size() - 1));
+
         userCards.removeAll();
         for (User u : users) userCards.add(userCard(u));
         userCards.revalidate();
         userCards.repaint();
     }
 
+    private static boolean isOpen(TradeOffer o) {
+        return o.state() instanceof OfferedState || o.state() instanceof CounterOfferedState;
+    }
+
+    private void show(FlowView view, TradeOffer o) {
+        if (o == null) view.show(null, null, false, null);
+        else view.show(o.contract().proposer().username() + " ↔ " + o.contract().counterparty().username(),
+                o.stateName(), countered.contains(o.id()), cancelReasons.get(o.id()));
+    }
+
     private JComponent userCard(User u) {
         Inventory inv = inventories.get(u);
         Wallet w = wallets.get(u);
 
-        Card card = new Card(new BorderLayout(0, 14));
-        card.selected = u.equals(selectedUser);
-        card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        card.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent e) {
-                selectedUser = u;
-                refreshInventory();
-            }
-        });
+        JPanel names = clear(new JPanel(new GridLayout(2, 1, 0, 0)));
+        names.add(new ThemedLabel(u.username(), Font.BOLD, 19, false));
+        names.add(new ThemedLabel("İtibar " + u.reputation() + "/100", Font.PLAIN, 12, true));
+        JPanel head = clear(new JPanel(new BorderLayout(12, 0)));
+        head.add(new Avatar(u), BorderLayout.WEST);
+        head.add(names, BorderLayout.CENTER);
+        boolean flagged = suspicious.contains(u);
+        LinkButton mark = new LinkButton(flagged ? "İşareti kaldır" : "Şüpheli yap");
+        mark.setToolTipText(flagged ? "Güvenlik servisi bu kullanıcıyı yeniden onaylar"
+                : "Güvenlik servisi bu kullanıcının takaslarını reddeder");
+        mark.addActionListener(e -> run(() -> {
+            if (flagged) clearSuspicious(u); else markSuspicious(u);
+        }));
+        JPanel status = clear(new JPanel(new GridLayout(0, 1, 0, 2)));
+        if (flagged) status.add(new Tag("ŞÜPHELİ", P.danger));
+        status.add(mark);
+        head.add(centered(status), BorderLayout.EAST);
 
-        JPanel names = clear(new JPanel(new GridLayout(2, 1, 0, 2)));
-        names.add(new ThemedLabel(u.username(), Font.BOLD, 18, false));
-        names.add(new ThemedLabel("İtibar " + u.reputation(), Font.PLAIN, 12, true));
-        JPanel head = clear(new JPanel(new BorderLayout()));
-        head.add(names, BorderLayout.WEST);
-        if (suspicious.contains(u)) head.add(centered(new Tag("ŞÜPHELİ", P.danger)), BorderLayout.EAST);
+        JPanel wallet = clear(new JPanel(new GridLayout(1, 2, 8, 0)));
+        wallet.add(stat("Bakiye", money(w.available()), 22));
+        wallet.add(stat("Bloke", money(w.held()), 22));
 
-        JPanel stats = clear(new JPanel(new GridLayout(1, 3, 8, 0)));
-        stats.add(stat("Bakiye", money(w.balance())));
-        stats.add(stat("Bloke", money(w.held())));
-        stats.add(stat("Kullanılabilir", money(w.available())));
+        JPanel items = clear(new JPanel(new GridLayout(0, inv.items().size() > 1 ? 2 : 1, 12, 12)));
+        for (Item i : inv.items()) items.add(new ItemPanel(i, price(i), inv.isLocked(i)));
 
-        JPanel chips = clear(new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0)));
-        if (inv.items().isEmpty()) {
-            chips.add(new ThemedLabel("Eşya yok", Font.PLAIN, 12, true));
-        }
-        for (Item i : inv.items()) {
-            String text = i.name() + " · " + i.rarity() + (inv.isLocked(i) ? " · kilitli" : "");
-            chips.add(new Tag(text, rarityColor(i.rarity())));
-            chips.add(Box.createHorizontalStrut(6));
-        }
-
-        card.add(head, BorderLayout.NORTH);
-        card.add(stats, BorderLayout.CENTER);
-        card.add(field("Eşyalar", chips), BorderLayout.SOUTH);
+        JPanel top = clear(new JPanel(new BorderLayout(0, 18)));
+        top.add(head, BorderLayout.NORTH);
+        top.add(wallet, BorderLayout.CENTER);
+        Card card = new Card(new BorderLayout(0, 18));
+        card.add(top, BorderLayout.NORTH);
+        card.add(field(inv.items().isEmpty() ? "Eşya yok" : "Eşyalar (" + inv.items().size() + ")", items), BorderLayout.CENTER);
         return card;
     }
 
-    private static JComponent stat(String caption, String value) {
+    private static JComponent stat(String caption, String value, int size) {
         JPanel p = clear(new JPanel(new GridLayout(2, 1, 0, 2)));
         p.add(new ThemedLabel(caption, Font.PLAIN, 12, true));
-        p.add(new ThemedLabel(value, Font.BOLD, 15, false));
+        p.add(new ThemedLabel(value, Font.BOLD, size, false));
         return p;
     }
 
@@ -404,22 +499,128 @@ public class TakasApp {
         JList<Item> requestedList = itemList(requestedModel);
         JSpinner balance = moneySpinner(0);
 
+        JComboBox<Commission> commission = new JComboBox<>(Commission.values());
+        commission.setRenderer(renderer((Commission c) -> c.label));
+        JSpinner commissionValue = new JSpinner(new SpinnerNumberModel(5.0, 0.0, 100.0, 1.0));
+        commissionValue.setEnabled(false);
+        JComboBox<Integer> expiry = new JComboBox<>(new Integer[]{0, 30, 60, 300});
+        expiry.setRenderer(renderer((Integer s) -> s == 0 ? "Süresiz" : duration(s)));
+        JComboBox<Rarity> minRarity = new JComboBox<>(Rarity.values());
+        minRarity.setRenderer(renderer((Rarity r) -> r == Rarity.COMMON ? "Şart yok" : "En az " + rarityName(r)));
+        Supplier<CommissionRule> rule = () -> ((Commission) commission.getSelectedItem())
+                .rule(((Number) commissionValue.getValue()).doubleValue());
+        Supplier<List<Condition>> rarityOnly = () -> minRarity.getSelectedItem() == Rarity.COMMON ? List.of()
+                : List.of(new MinRarityCondition((Rarity) minRarity.getSelectedItem()));
+
         ModernButton send = new ModernButton("Teklif Gönder", Kind.PRIMARY);
         send.addActionListener(e -> run(() -> {
+            List<Condition> conditions = new ArrayList<>();
+            int seconds = (Integer) expiry.getSelectedItem();
+            if (seconds > 0) conditions.add(new ExpiryCondition(Instant.now().plusSeconds(seconds)));
+            conditions.addAll(rarityOnly.get());
             TradeOffer offer = coordinator.createTrade(
                     (User) proposerBox.getSelectedItem(), (User) counterpartyBox.getSelectedItem(),
-                    offeredList.getSelectedValuesList(), requestedList.getSelectedValuesList(), money(balance));
+                    offeredList.getSelectedValuesList(), requestedList.getSelectedValuesList(), money(balance),
+                    rule.get(), conditions);
             offers.add(offer);
-            tabs.setSelectedIndex(2);
+            offeredList.clearSelection();
+            requestedList.clearSelection();
+            balance.setValue(0.0);
+            commission.setSelectedIndex(0);
+            expiry.setSelectedIndex(0);
+            minRarity.setSelectedIndex(0);
+            showPage(2);
             SwingUtilities.invokeLater(() -> offerTable.setRowSelectionInterval(offers.size() - 1, offers.size() - 1));
         }));
 
+        ThemedLabel summary = new ThemedLabel(" ", Font.BOLD, 14, false);
+        ThemedLabel cost = new ThemedLabel(" ", Font.PLAIN, 12, true);
+        Runnable update = () -> {
+            summary.setText(summaryOf(offeredList, balance) + "   ↔   " + summaryOf(requestedList, null));
+            cost.setText(costOf(offeredList.getSelectedValuesList(), requestedList.getSelectedValuesList(),
+                    money(balance), rule.get(), rarityOnly.get()));
+        };
+        offeredList.addListSelectionListener(e -> update.run());
+        requestedList.addListSelectionListener(e -> update.run());
+        balance.addChangeListener(e -> update.run());
+        commission.addActionListener(e -> {
+            commissionValue.setEnabled(commission.getSelectedItem() != Commission.NONE);
+            update.run();
+        });
+        commissionValue.addChangeListener(e -> update.run());
+        minRarity.addActionListener(e -> update.run());
+        update.run();
+
+        Card give = card("Veren taraf", null, side("Teklif eden", proposerBox, "Vereceği eşyalar", offeredList));
+        Card take = card("Karşı taraf", null, side("Kullanıcı", counterpartyBox, "İstenen eşyalar", requestedList));
+        JPanel bottom = clear(new JPanel(new BorderLayout(16, 0)));
+        bottom.add(stacked(summary, cost), BorderLayout.CENTER);
+        bottom.add(centered(send), BorderLayout.EAST);
+        Card foot = new Card(new BorderLayout(0, 14));
+        foot.add(row(field("Eklenecek bakiye (TRY)", balance), field("Komisyon", commission),
+                field("Oran / tutar", commissionValue), field("Geçerlilik süresi", expiry),
+                field("Nadirlik şartı", minRarity)), BorderLayout.NORTH);
+        foot.add(bottom, BorderLayout.CENTER);
+
         JPanel form = clear(new JPanel(new BorderLayout(0, 16)));
-        form.add(grid(16, field("Teklif eden", proposerBox), field("Karşı taraf", counterpartyBox)), BorderLayout.NORTH);
-        form.add(grid(16, field("Verilen eşyalar (teklif edenin envanteri)", new JScrollPane(offeredList)),
-                field("İstenen eşyalar (karşı tarafın envanteri)", new JScrollPane(requestedList))), BorderLayout.CENTER);
-        form.add(row(field("Teklif edenin ekleyeceği bakiye (TRY)", balance), send), BorderLayout.SOUTH);
-        return page(card("Yeni Teklif", "Eşyaları seçin; birden fazla seçim için Ctrl tuşunu kullanın.", form));
+        form.add(grid(16, give, take), BorderLayout.CENTER);
+        form.add(foot, BorderLayout.SOUTH);
+        return page(form);
+    }
+
+    /** Teklif formundaki komisyon seçenekleri; seçim bir CommissionRule (Strategy) nesnesine çevrilir. */
+    private enum Commission {
+        NONE("Yok"), PERCENT("Yüzde (%)"), FIXED("Sabit (TRY)");
+
+        private final String label;
+
+        Commission(String label) { this.label = label; }
+
+        CommissionRule rule(double value) {
+            return switch (this) {
+                case NONE -> null;   // TradeContractBuilder bunu %0 kabul eder
+                case PERCENT -> new PercentageCommission(BigDecimal.valueOf(value).movePointLeft(2));
+                case FIXED -> new FixedCommission(Money.of(value, TRY));
+            };
+        }
+    }
+
+    /** Göndermeden önce: komisyon ne kadar, teklif edenden toplam ne çıkacak, nadirlik şartı tutuyor mu? */
+    private String costOf(List<Item> offered, List<Item> requested, Money balance, CommissionRule rule, List<Condition> conditions) {
+        User payer = (User) proposerBox.getSelectedItem();
+        TradeContractBuilder builder = new TradeContractBuilder().proposer(payer)
+                .counterparty((User) counterpartyBox.getSelectedItem()).balance(balance).commissionRule(rule);
+        offered.forEach(builder::offerItem);
+        requested.forEach(builder::requestItem);
+        conditions.forEach(builder::condition);
+        TradeContract draft;
+        try {
+            draft = builder.build();
+        } catch (InvalidContractException e) {
+            return "Takasa girecek eşyaları seçin";   // henüz geçerli bir sözleşme yok
+        }
+        String text = rule == null ? "Komisyon yok"
+                : "Komisyon " + money(draft.commission()) + " (piyasa değeri ve bakiyeden) · " + payer.username()
+                + " toplam " + money(balance.add(draft.commission())) + " öder";
+        return draft.unmetCondition().map(c -> "Dikkat: " + c.failureReason() + ", kabul edilince reddedilir").orElse(text);
+    }
+
+    private static String duration(long seconds) {
+        return seconds < 60 ? seconds + " saniye" : seconds % 60 == 0 ? seconds / 60 + " dakika"
+                : seconds / 60 + " dk " + seconds % 60 + " sn";
+    }
+
+    private static JComponent side(String who, JComponent box, String what, JList<Item> list) {
+        JPanel p = clear(new JPanel(new BorderLayout(0, 16)));
+        p.add(field(who, box), BorderLayout.NORTH);
+        p.add(field(what, new JScrollPane(list)), BorderLayout.CENTER);
+        return p;
+    }
+
+    private static String summaryOf(JList<Item> list, JSpinner balance) {
+        List<String> parts = list.getSelectedValuesList().stream().map(Item::name).collect(Collectors.toList());
+        if (balance != null && ((Number) balance.getValue()).doubleValue() > 0) parts.add(money(money(balance)));
+        return parts.isEmpty() ? "seçim yok" : String.join(" + ", parts);
     }
 
     private void refreshCreateLists() {
@@ -430,6 +631,7 @@ public class TakasApp {
     // ===== 3. Teklifler =====
     private JComponent offersTab() {
         offerTable.getColumnModel().getColumn(7).setCellRenderer(new BadgeRenderer());
+        widths(offerTable, 40, 80, 90, 90, 90, 90, 80, 140);
 
         ModernButton accept = new ModernButton("Kabul Et", Kind.PRIMARY);
         ModernButton counter = new ModernButton("Karşı Teklif", Kind.SECONDARY);
@@ -440,10 +642,56 @@ public class TakasApp {
         cancel.addActionListener(e -> withSelected(o -> run(() -> coordinator.cancelTrade(o.id()))));
         counter.addActionListener(e -> withSelected(this::counterOffer));
 
-        JPanel content = clear(new JPanel(new BorderLayout(0, 14)));
-        content.add(tableScroll(offerTable), BorderLayout.CENTER);
-        content.add(row(accept, counter, reject, cancel), BorderLayout.SOUTH);
-        return page(card("Teklifler", "Bir teklif seçip işlem yapın. Geçersiz geçişlerde State kalıbı hata verir.", content));
+        offerTable.getSelectionModel().addListSelectionListener(e -> refreshSelectedFlow());
+
+        JPanel flow = clear(new JPanel(new BorderLayout(0, 18)));
+        flow.add(selectedFlow, BorderLayout.CENTER);
+        JPanel actions = clear(new JPanel(new BorderLayout(0, 14)));
+        actions.add(selectedTerms, BorderLayout.NORTH);
+        actions.add(row(accept, counter, reject, cancel), BorderLayout.CENTER);
+        flow.add(actions, BorderLayout.SOUTH);
+        JPanel panel = clear(new JPanel(new BorderLayout(0, 16)));
+        panel.add(card("Tüm teklifler", null, tableScroll(offerTable)), BorderLayout.CENTER);
+        panel.add(card("Seçili teklifin durumu", "İzin verilmeyen işlemde State kalıbı hata verir.", flow), BorderLayout.SOUTH);
+        return page(panel);
+    }
+
+    private TradeOffer selectedOffer() {
+        int row = offerTable.getSelectedRow();
+        return row < 0 || row >= offers.size() ? null : offers.get(row);
+    }
+
+    private void refreshSelectedFlow() {
+        show(selectedFlow, selectedOffer());
+        selectedTerms.setText(termsOf(selectedOffer()));
+    }
+
+    private static boolean isExpired(TradeOffer o) {
+        return o.contract().conditions().stream()
+                .anyMatch(c -> c instanceof ExpiryCondition && !c.isSatisfiedBy(o.contract()));
+    }
+
+    /** Seçili teklifin komisyonu ve şartları tek satırda. */
+    private static String termsOf(TradeOffer o) {
+        if (o == null) return " ";
+        TradeContract c = o.contract();
+        boolean free = c.commission().amount().signum() == 0;
+        if (!isOpen(o)) {
+            if (free) return " ";
+            return "Komisyon " + money(c.commission()) + (o.stateName().equals("Tamamlandı")
+                    ? " " + c.proposer().username() + " hesabından kesildi" : " kesilmedi");
+        }
+        List<String> parts = new ArrayList<>();
+        parts.add(free ? "Komisyon yok" : "Komisyon " + money(c.commission()) + " (" + c.proposer().username() + " öder)");
+        for (Condition condition : c.conditions()) {
+            if (condition instanceof ExpiryCondition e) {
+                long left = Math.max(0, Duration.between(Instant.now(), e.expiresAt()).toSeconds() + 1);
+                parts.add("Kalan süre " + duration(left));
+            } else if (condition instanceof MinRarityCondition m) {
+                parts.add("En az " + rarityName(m.minRarity()) + (m.isSatisfiedBy(c) ? ": uygun" : ": uygun değil"));
+            }
+        }
+        return String.join("   ·   ", parts);
     }
 
     private void refreshOffers() {
@@ -456,6 +704,7 @@ public class TakasApp {
                     c.counterparty().username(), names(c.requestedItems()), money(c.balance()), o.stateName()});
         }
         if (selected >= 0 && selected < offers.size()) offerTable.setRowSelectionInterval(selected, selected);
+        refreshSelectedFlow();
     }
 
     private void withSelected(Consumer<TradeOffer> action) {
@@ -482,14 +731,18 @@ public class TakasApp {
         JPanel panel = clear(new JPanel(new BorderLayout(0, 14)));
         panel.add(grid(12, field(c.proposer().username() + " verir", new JScrollPane(give)),
                 field(c.counterparty().username() + " verir", new JScrollPane(want))), BorderLayout.CENTER);
-        panel.add(row(field(c.proposer().username() + " ekleyeceği bakiye (TRY)", balance)), BorderLayout.SOUTH);
-        panel.setPreferredSize(new Dimension(560, 270));
+        panel.add(row(field("Eklenecek bakiye (TRY)", balance),
+                new ThemedLabel("Komisyon ve şartlar ilk teklifteki gibi kalır.", Font.PLAIN, 12, true)), BorderLayout.SOUTH);
+        panel.setPreferredSize(new Dimension(720, 400));
 
         int answer = JOptionPane.showConfirmDialog(frame, panel, "Karşı Teklif – #" + shortId(offer),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (answer == JOptionPane.OK_OPTION) {
-            run(() -> coordinator.counterTrade(offer.id(), give.getSelectedValuesList(),
-                    want.getSelectedValuesList(), money(balance)));
+            run(() -> {
+                coordinator.counterTrade(offer.id(), give.getSelectedValuesList(),
+                        want.getSelectedValuesList(), money(balance));
+                countered.add(offer.id());
+            });
         }
     }
 
@@ -504,7 +757,7 @@ public class TakasApp {
 
         JComboBox<Item> priceItem = itemBox();
         JSpinner newPrice = moneySpinner(80);
-        ModernButton update = new ModernButton("Fiyatı Güncelle", Kind.PRIMARY);
+        ModernButton update = new ModernButton("Güncelle", Kind.PRIMARY);
         update.addActionListener(e -> run(() -> {
             Item item = (Item) priceItem.getSelectedItem();
             Money price = money(newPrice);
@@ -513,9 +766,9 @@ public class TakasApp {
         }));
 
         JPanel forms = grid(16,
-                card("İzleme Listesi", "Kullanıcı, izlediği eşyanın fiyatı düşünce bildirim alır.",
+                card("İzleme Listesi", "Seçilen kullanıcı eşyayı takibe alır.",
                         row(field("Kullanıcı", watcher), field("Eşya", watchItem), addWatch)),
-                card("Fiyat Güncelle", "Fiyat düşerse PriceDropped olayı yayınlanır.",
+                card("Fiyat Güncelle", "Fiyat düşerse izleyenlere haber gider.",
                         row(field("Eşya", priceItem), field("Yeni fiyat (TRY)", newPrice), update)));
 
         JPanel panel = clear(new JPanel(new BorderLayout(0, 16)));
@@ -528,45 +781,54 @@ public class TakasApp {
         priceModel.setRowCount(0);
         for (Item i : allItems) {
             String watchers = watchlist.watchersOf(i).stream().map(User::username).collect(Collectors.joining(", "));
-            priceModel.addRow(new Object[]{i.name(), i.rarity(), money(i.marketValue()),
-                    money(lastPrices.getOrDefault(i, i.marketValue())), watchers.isEmpty() ? "-" : watchers});
+            priceModel.addRow(new Object[]{i.name(), rarityName(i.rarity()), money(i.marketValue()),
+                    money(price(i)), watchers.isEmpty() ? "-" : watchers});
         }
     }
 
     // ===== 5. Eşleşme =====
     private JComponent matchTab() {
         matchTable.getColumnModel().getColumn(5).setCellRenderer(new BadgeRenderer());
+        widths(matchTable, 40, 80, 90, 90, 90, 130, 150);
         matchTable.getColumnModel().getColumn(6).setCellRenderer(new ScoreRenderer());
 
         JComboBox<Rarity> rarity = new JComboBox<>(Rarity.values());
         rarity.setSelectedItem(Rarity.EPIC);
+        rarity.setRenderer(renderer(TakasApp::rarityName));
         JSpinner min = moneySpinner(50);
         JSpinner max = moneySpinner(120);
-        ThemedLabel summary = new ThemedLabel(" ", Font.PLAIN, 12, true);
+        ThemedLabel summary = new ThemedLabel("Ölçütleri seçip Öner düğmesine basın.", Font.PLAIN, 12, true);
         ModernButton suggest = new ModernButton("Öner", Kind.PRIMARY);
         suggest.addActionListener(e -> run(() -> {
-            List<TradeOffer> open = offers.stream()
-                    .filter(o -> o.state() instanceof OfferedState || o.state() instanceof CounterOfferedState)
-                    .collect(Collectors.toList());
             MatchCriteria criteria = new MatchCriteria((Rarity) rarity.getSelectedItem(), money(min), money(max));
-            List<MatchScore> result = matchmaking.suggest(criteria, open, open.size());
-            matchModel.setRowCount(0);
-            int rank = 1;
-            for (MatchScore s : result) {
-                TradeContract c = s.offer().contract();
-                matchModel.addRow(new Object[]{rank++, shortId(s.offer()), c.proposer().username(),
-                        names(c.offeredItems()), names(c.requestedItems()), s.offer().stateName(), s.score()});
-            }
-            summary.setText(open.size() + " açık teklif değerlendirildi, " + result.size()
-                    + " öneri (eşik " + String.format("%.2f", MATCH_THRESHOLD) + ")");
+            matchRefresh = () -> showMatches(criteria, summary);   // refreshAll çalıştırır
         }));
 
+        JPanel results = clear(new JPanel(new BorderLayout(0, 10)));
+        results.add(summary, BorderLayout.NORTH);
+        results.add(tableScroll(matchTable), BorderLayout.CENTER);
         JPanel panel = clear(new JPanel(new BorderLayout(0, 16)));
-        panel.add(card("Eşleşme Ölçütleri", "Açık teklifler nadirlik, fiyat yakınlığı ve itibara göre puanlanır.",
+        panel.add(card("Ne arıyorsun?", null,
                 row(field("En az nadirlik", rarity), field("En düşük fiyat (TRY)", min),
-                        field("En yüksek fiyat (TRY)", max), suggest, summary)), BorderLayout.NORTH);
-        panel.add(card("Öneriler", null, tableScroll(matchTable)), BorderLayout.CENTER);
+                        field("En yüksek fiyat (TRY)", max), suggest)), BorderLayout.NORTH);
+        panel.add(card("Öneriler", null, results), BorderLayout.CENTER);
         return page(panel);
+    }
+
+    private void showMatches(MatchCriteria criteria, ThemedLabel summary) {
+        List<TradeOffer> open = offers.stream()
+                .filter(o -> isOpen(o) && o.contract().unmetCondition().isEmpty()).collect(Collectors.toList());
+        List<MatchScore> result = matchmaking.suggest(criteria, open, open.size());
+        matchModel.setRowCount(0);
+        int rank = 1;
+        for (MatchScore s : result) {
+            TradeContract c = s.offer().contract();
+            matchModel.addRow(new Object[]{rank++, shortId(s.offer()), c.proposer().username(),
+                    names(c.offeredItems()), names(c.requestedItems()), s.offer().stateName(), s.score()});
+        }
+        summary.setText(open.isEmpty() ? "Açık teklif yok. Önce teklif gönderin, kabul etmeden buraya gelin."
+                : open.size() + " açık teklif değerlendirildi, " + result.size()
+                + " öneri (eşik " + String.format("%.2f", MATCH_THRESHOLD) + ")");
     }
 
     // ===== Ortak yardımcılar =====
@@ -593,10 +855,12 @@ public class TakasApp {
     }
 
     private void refreshAll() {
-        refreshInventory();
         refreshCreateLists();
         refreshOffers();
         refreshPrices();
+        refreshOverview();
+        matchRefresh.run();
+        if (frame != null) frame.repaint();   // açılır listelerdeki fiyatlar da tazelensin
     }
 
     private List<Item> itemsOf(User user) {
@@ -604,34 +868,50 @@ public class TakasApp {
     }
 
     private static void fill(DefaultListModel<Item> model, List<Item> items) {
+        if (items.equals(Collections.list(model.elements()))) return;   // değişmediyse seçim korunur
         model.clear();
         items.forEach(model::addElement);
     }
 
     private static void preselect(JList<Item> list, DefaultListModel<Item> model, List<Item> selected) {
-        List<Integer> indices = new ArrayList<>();
         for (int i = 0; i < model.size(); i++) {
-            if (selected.contains(model.get(i))) indices.add(i);
+            if (selected.contains(model.get(i))) list.addSelectionInterval(i, i);
         }
-        list.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
     }
 
-    private static JList<Item> itemList(DefaultListModel<Item> model) {
+    private JList<Item> itemList(DefaultListModel<Item> model) {
         JList<Item> list = new JList<>(model);
-        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        list.setCellRenderer(renderer(TakasApp::itemLabel));
-        list.setVisibleRowCount(5);
+        list.setSelectionModel(new DefaultListSelectionModel() {   // tıklama seçer, ikinci tıklama bırakır (Ctrl gerekmez)
+            private boolean handled;
+            @Override public void setSelectionInterval(int a, int b) {
+                if (handled) return;
+                handled = getValueIsAdjusting();
+                if (a == b && isSelectedIndex(a)) removeSelectionInterval(a, b);
+                else addSelectionInterval(a, b);
+            }
+            @Override public void setValueIsAdjusting(boolean adjusting) {
+                handled = false;
+                super.setValueIsAdjusting(adjusting);
+            }
+        });
+        list.setCellRenderer(new ItemTile(this::price));
+        list.setLayoutOrientation(JList.HORIZONTAL_WRAP);
+        list.setVisibleRowCount(-1);
+        list.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         return list;
     }
 
     private JComboBox<Item> itemBox() {
         JComboBox<Item> box = new JComboBox<>(allItems.toArray(new Item[0]));
-        box.setRenderer(renderer(TakasApp::itemLabel));
+        box.setRenderer(renderer(this::itemLabel));
         return box;
     }
 
-    private static String itemLabel(Item i) {
-        return i.name() + " (" + i.rarity() + ", " + money(i.marketValue()) + ")";
+    /** Son bilinen fiyat; hiç güncellenmediyse piyasa değeri. */
+    private Money price(Item i) { return lastPrices.getOrDefault(i, i.marketValue()); }
+
+    private String itemLabel(Item i) {
+        return i.name() + " · " + money(price(i));
     }
 
     private static <T> DefaultListCellRenderer renderer(Function<T, String> label) {
@@ -685,7 +965,7 @@ public class TakasApp {
     /** Sekme sayfası: tema arka planı + kenar boşluğu. */
     private static JComponent page(JComponent content) {
         JPanel p = new JPanel(new BorderLayout());
-        p.setBorder(new EmptyBorder(16, 16, 8, 16));
+        p.setBorder(new EmptyBorder(12, 20, 20, 14));
         p.add(content, BorderLayout.CENTER);
         return p;
     }
@@ -703,9 +983,21 @@ public class TakasApp {
 
     /** Üstte küçük gri etiket, altında bileşen. */
     private static JComponent field(String caption, JComponent c) {
+        if (c instanceof JComboBox || c instanceof JSpinner) {
+            int extra = c instanceof JComboBox ? Math.round(22 * SCALE) : 0;   // uzun seçenek kesilmesin
+            c.setPreferredSize(new Dimension(c.getPreferredSize().width + extra, 40));
+        }
         JPanel p = clear(new JPanel(new BorderLayout(0, 6)));
         p.add(new ThemedLabel(caption, Font.PLAIN, 12, true), BorderLayout.NORTH);
         p.add(c, BorderLayout.CENTER);
+        return p;
+    }
+
+    /** Alt alta iki satır yazı. */
+    private static JPanel stacked(JComponent top, JComponent bottom) {
+        JPanel p = clear(new JPanel(new GridLayout(2, 1, 0, 2)));
+        p.add(top);
+        p.add(bottom);
         return p;
     }
 
@@ -749,6 +1041,10 @@ public class TakasApp {
     // Görünüm: tema, renkler ve özel çizilen bileşenler (sadece JDK Swing)
     // =====================================================================
     private static final String UI_FONT = "Segoe UI";
+    /** Ekran genişliği: yazı boyu, yan menü ve bildirim paneli buna göre ayarlanır (projeksiyonda da sığsın). */
+    private static final int SCREEN = GraphicsEnvironment.isHeadless() ? 1920 : Toolkit.getDefaultToolkit().getScreenSize().width;
+    private static final float SCALE = SCREEN >= 1700 ? 1.15f : SCREEN >= 1450 ? 1f : 0.9f;
+    private static final int BASE = Math.round(13 * SCALE);
     private static final Color LOG_BG = new Color(0x111827);
 
     /** Açık/koyu temanın renk takımı. Tek vurgu rengi: mavi. */
@@ -775,7 +1071,7 @@ public class TakasApp {
     }
 
     private static final Palette LIGHT = new Palette(false, 0xF3F5F9, 0xFFFFFF, 0xF7F9FC, 0xE1E5EC, 0x1F2937,
-            0x6B7280, 0x2563EB, 0x1D4ED8, 0xDC2626, 0xFDECEC, 0xFAD4D4, 0xDBEAFE);
+            0x6B7280, 0x3B5BDB, 0x2F49B5, 0xDC2626, 0xFDECEC, 0xFAD4D4, 0xE0E7FF);
     private static final Palette DARK = new Palette(true, 0x15181E, 0x1F232B, 0x252A33, 0x343A46, 0xE5E7EB,
             0x9CA3AF, 0x3B82F6, 0x60A5FA, 0xF87171, 0x3B2226, 0x4C2A2F, 0x1E3A5F);
     private static Palette P = LIGHT;
@@ -790,9 +1086,9 @@ public class TakasApp {
             throw new IllegalStateException(e);
         }
         ColorUIResource bg = res(p.bg), surface = res(p.surface), text = res(p.text), muted = res(p.muted),
-                sel = res(p.selection), accent = res(p.accent);
-        FontUIResource regular = new FontUIResource(UI_FONT, Font.PLAIN, 13);
-        FontUIResource bold = new FontUIResource(UI_FONT, Font.BOLD, 13);
+                sel = res(p.selection);
+        FontUIResource regular = new FontUIResource(UI_FONT, Font.PLAIN, BASE);
+        FontUIResource bold = new FontUIResource(UI_FONT, Font.BOLD, BASE);
         BorderUIResource input = new BorderUIResource(new RoundBorder(10, 4, 8));
         BorderUIResource line = new BorderUIResource(new LineBorder(p.border));
         BorderUIResource none = new BorderUIResource(new EmptyBorder(0, 0, 0, 0));
@@ -819,11 +1115,9 @@ public class TakasApp {
             "ComboBox.selectionBackground", sel, "ComboBox.selectionForeground", text, "ComboBox.border", input,
             "PopupMenu.background", surface, "PopupMenu.border", line,
             "Button.font", bold, "Button.background", surface, "Button.foreground", text, "Button.select", sel,
-            "TabbedPane.font", bold, "TabbedPane.background", surface,
-            "TabbedPane.foreground", muted, "TabbedPane.selectedForeground", accent,
+            "OptionPane.okButtonText", "Tamam", "OptionPane.cancelButtonText", "Vazgeç",
             "SplitPane.background", bg, "SplitPane.border", none, "SplitPaneDivider.border", none, "SplitPane.dividerSize", 6,
             "ToolTip.background", surface, "ToolTip.foreground", text, "ToolTip.border", line,
-            "TabbedPaneUI", ModernTabsUI.class.getName(), ModernTabsUI.class.getName(), ModernTabsUI.class,
             "ScrollBarUI", ThinScrollBarUI.class.getName(), ThinScrollBarUI.class.getName(), ThinScrollBarUI.class,
             "ComboBoxUI", FlatComboUI.class.getName(), FlatComboUI.class.getName(), FlatComboUI.class,
             "SpinnerUI", FlatSpinnerUI.class.getName(), FlatSpinnerUI.class.getName(), FlatSpinnerUI.class,
@@ -832,10 +1126,10 @@ public class TakasApp {
         for (int i = 0; i < defaults.length; i += 2) UIManager.put(defaults[i], defaults[i + 1]);
     }
 
-    /** Metal'in 3B gölgelerini paletten gelen düz renklerle değiştirir; yazı tipi Segoe UI 13. */
+    /** Metal'in 3B gölgelerini paletten gelen düz renklerle değiştirir; yazı tipi Segoe UI, ekrana göre 12–15. */
     private static final class FlatMetalTheme extends DefaultMetalTheme {
         private final Palette p;
-        private final FontUIResource font = new FontUIResource(UI_FONT, Font.PLAIN, 13);
+        private final FontUIResource font = new FontUIResource(UI_FONT, Font.PLAIN, BASE);
 
         FlatMetalTheme(Palette p) { this.p = p; }
 
@@ -1030,41 +1324,301 @@ public class TakasApp {
         }
     }
 
-    /** Sekmeler: arka plansız, seçili sekmenin altında mavi çizgi. */
-    public static final class ModernTabsUI extends BasicTabbedPaneUI {
-        public static ComponentUI createUI(JComponent c) { return new ModernTabsUI(); }
+    // ----- Yan menü -----
+    private static final Color SIDE_TOP = new Color(0x111C3A), SIDE_BOTTOM = new Color(0x0B1226);
 
-        @Override protected void installDefaults() {
-            super.installDefaults();
-            tabInsets = new Insets(10, 16, 10, 16);
-            selectedTabPadInsets = new Insets(0, 0, 0, 0);
-            tabAreaInsets = new Insets(0, 16, 0, 16);
-            contentBorderInsets = new Insets(1, 0, 0, 0);
+    private static final class LogoIcon implements Icon {
+        @Override public int getIconWidth() { return 34; }
+        @Override public int getIconHeight() { return 34; }
+        @Override public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = smooth(g);
+            g2.translate(x, y);
+            g2.setPaint(new GradientPaint(0, 0, new Color(0x6D8BFF), 34, 34, new Color(0x3B5BDB)));
+            g2.fillRoundRect(0, 0, 34, 34, 11, 11);
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.drawLine(9, 13, 25, 13);
+            g2.drawPolyline(new int[]{20, 25, 20}, new int[]{8, 13, 18}, 3);
+            g2.drawLine(9, 22, 25, 22);
+            g2.drawPolyline(new int[]{14, 9, 14}, new int[]{17, 22, 27}, 3);
+            g2.dispose();
+        }
+    }
+
+    private static final class NavButton extends JButton {
+        private final int glyph;
+        boolean active;
+
+        NavButton(String text, int glyph) {
+            super(text);
+            this.glyph = glyph;
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setRolloverEnabled(true);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setBorder(new EmptyBorder(11, 44, 11, 12));
+            setFont(font(Font.BOLD, 13));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         }
 
-        @Override protected void paintTabBackground(Graphics g, int placement, int index,
-                                                    int x, int y, int w, int h, boolean selected) { }
+        @Override public Color getForeground() { return active ? Color.WHITE : new Color(0xAEB9D6); }
 
-        @Override protected void paintTabBorder(Graphics g, int placement, int index,
-                                                int x, int y, int w, int h, boolean selected) {
-            if (selected) {
-                g.setColor(P.accent);
-                g.fillRect(x + 8, y + h - 3, w - 16, 3);
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            if (active || getModel().isRollover()) {
+                g2.setColor(active ? new Color(0x3B5BDB) : new Color(255, 255, 255, 22));
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
             }
+            g2.translate(15, getHeight() / 2 - 9);
+            g2.setColor(getForeground());
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            switch (glyph) {
+                case 0 -> { for (int i = 0; i < 4; i++) g2.drawRoundRect(1 + i % 2 * 9, 1 + i / 2 * 9, 6, 6, 2, 2); }
+                case 1 -> { g2.drawOval(1, 1, 16, 16); g2.drawLine(9, 5, 9, 13); g2.drawLine(5, 9, 13, 9); }
+                case 2 -> { for (int i = 0; i < 3; i++) { g2.fillOval(0, 2 + i * 6, 3, 3); g2.drawLine(7, 3 + i * 6, 17, 3 + i * 6); } }
+                case 3 -> { g2.drawPolyline(new int[]{1, 6, 10, 17}, new int[]{4, 9, 6, 14}, 4); g2.drawPolyline(new int[]{12, 17, 17}, new int[]{14, 14, 9}, 3); }
+                case 4 -> { g2.drawOval(1, 1, 16, 16); g2.drawOval(5, 5, 8, 8); g2.fillOval(8, 8, 3, 3); }
+                default -> { g2.drawOval(2, 2, 14, 14); g2.fillArc(2, 2, 14, 14, 90, 180); }
+            }
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    // ----- Genel Bakış bileşenleri -----
+    /** Üstteki sayaç kutusu; rengi ilgili durumun rengi. */
+    private static final class StatTile extends Card {
+        private final ThemedLabel number = new ThemedLabel("0", Font.BOLD, 28, false);
+        private final Color color;
+
+        StatTile(String caption, String state) {
+            super(new BorderLayout(SCREEN >= 1450 ? 14 : 8, 0));
+            this.color = stateColor(state);
+            setBorder(SCREEN >= 1450 ? new EmptyBorder(12, 20, 12, 18) : new EmptyBorder(12, 14, 12, 8));
+            add(number, BorderLayout.WEST);
+            add(new ThemedLabel(caption, Font.PLAIN, 13, true), BorderLayout.CENTER);
         }
 
-        @Override protected void paintContentBorder(Graphics g, int placement, int selectedIndex) {
-            int y = tabPane.getInsets().top + calculateTabAreaHeight(placement, runCount, maxTabHeight);
-            g.setColor(P.border);
-            g.fillRect(0, y, tabPane.getWidth(), 1);
+        void value(long n) { text(String.valueOf(n)); }
+
+        void text(String s) { number.setText(s); }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (getWidth() < 200) return;   // dar ekranda yazıya yer kalsın
+            Graphics2D g2 = smooth(g);
+            g2.setColor(alpha(color, P.dark ? 90 : 40));
+            g2.fillOval(getWidth() - 38, getHeight() / 2 - 10, 20, 20);
+            g2.setColor(tint(color));
+            g2.fillOval(getWidth() - 32, getHeight() / 2 - 4, 8, 8);
+            g2.dispose();
+        }
+    }
+
+    /** Baş harf ve çevresinde itibar halkası. */
+    private static final class Avatar extends JComponent {
+        private final User user;
+
+        Avatar(User user) {
+            this.user = user;
+            setPreferredSize(new Dimension(54, 54));
         }
 
-        @Override protected void paintFocusIndicator(Graphics g, int placement, Rectangle[] rects, int index,
-                                                     Rectangle iconRect, Rectangle textRect, boolean selected) { }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            int y = (getHeight() - 52) / 2;
+            g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.setColor(P.border);
+            g2.drawOval(2, y + 2, 48, 48);
+            g2.setColor(P.accent);
+            g2.drawArc(2, y + 2, 48, 48, 90, -360 * user.reputation() / 100);
+            g2.setColor(mix(P.surface, P.accent, P.dark ? 0.28 : 0.12));
+            g2.fillOval(8, y + 8, 36, 36);
+            g2.setColor(tint(P.accent));
+            g2.setFont(font(Font.BOLD, 17));
+            FontMetrics fm = g2.getFontMetrics();
+            String s = user.username().substring(0, 1);
+            g2.drawString(s, 26 - fm.stringWidth(s) / 2, y + 26 - fm.getHeight() / 2 + fm.getAscent());
+            g2.dispose();
+        }
+    }
 
-        @Override protected int getTabLabelShiftX(int placement, int index, boolean selected) { return 0; }
+    /** Kart içinde eşya karosu; simge, kalan yüksekliğe göre büyür. */
+    private static final class ItemPanel extends JComponent {
+        private final Item item;
+        private final Money price;
+        private final boolean locked;
 
-        @Override protected int getTabLabelShiftY(int placement, int index, boolean selected) { return 0; }
+        ItemPanel(Item item, Money price, boolean locked) {
+            this.item = item;
+            this.price = price;
+            this.locked = locked;
+            setPreferredSize(new Dimension(100, 60));
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            Color c = rarityColor(item.rarity());
+            int w = getWidth(), h = getHeight();
+            g2.setPaint(new GradientPaint(0, 0, alpha(c, P.dark ? 60 : 34), 0, h, alpha(c, P.dark ? 24 : 10)));
+            g2.fillRoundRect(0, 0, w, h, 16, 16);
+            if (h < 130) {   // alçak ekran: simge solda, yazı sağda
+                int a = Math.min(h - 16, Math.min(48, w / 3));
+                ItemArt.paint(g2, item, c, 10, (h - a) / 2, a);
+                g2.setFont(font(Font.BOLD, 13));
+                g2.setColor(P.text);
+                g2.drawString(item.name(), a + 20, h / 2 - 2);
+                g2.setFont(font(Font.PLAIN, 11));
+                g2.setColor(tint(c));
+                g2.drawString(money(price), a + 20, h / 2 + 15);
+                g2.dispose();
+                return;
+            }
+            int art = Math.max(30, Math.min(132, Math.min(w - 40, h - 104))), y = (h - art - 78) / 2;
+            ItemArt.paint(g2, item, c, (w - art) / 2, y, art);
+            ItemTile.text(g2, item.name() + (locked ? " (kilitli)" : ""), font(Font.BOLD, 16), P.text, w, y + art + 28);
+            ItemTile.text(g2, rarityName(item.rarity()), font(Font.BOLD, 12), tint(c), w, y + art + 49);
+            ItemTile.text(g2, money(price), font(Font.PLAIN, 13), P.muted, w, y + art + 70);
+            g2.dispose();
+        }
+    }
+
+    /** Teklif formundaki seçilebilir eşya karosu. */
+    private static final class ItemTile extends JComponent implements ListCellRenderer<Item> {
+        private final Function<Item, Money> price;
+        private Item item;
+        private boolean on;
+
+        ItemTile(Function<Item, Money> price) {
+            this.price = price;
+            setPreferredSize(new Dimension(190, 204));
+        }
+
+        @Override public Component getListCellRendererComponent(JList<? extends Item> list, Item value, int index,
+                                                                boolean selected, boolean focus) {
+            item = value;
+            on = selected;
+            return this;
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            Color c = rarityColor(item.rarity());
+            int w = getWidth() - 10, h = getHeight() - 10;
+            g2.translate(5, 5);
+            g2.setColor(on ? mix(P.surface, P.accent, P.dark ? 0.25 : 0.10) : alpha(c, P.dark ? 34 : 14));
+            g2.fillRoundRect(0, 0, w, h, 16, 16);
+            g2.setColor(on ? P.accent : P.border);
+            g2.setStroke(new BasicStroke(on ? 2.4f : 1f));
+            g2.drawRoundRect(1, 1, w - 2, h - 2, 16, 16);
+            ItemArt.paint(g2, item, c, (w - 88) / 2, 18, 88);
+            text(g2, item.name(), font(Font.BOLD, 15), P.text, w, 132);
+            text(g2, rarityName(item.rarity()), font(Font.BOLD, 12), tint(c), w, 152);
+            text(g2, money(price.apply(item)), font(Font.PLAIN, 13), P.muted, w, 173);
+            if (on) {
+                g2.setColor(P.accent);
+                g2.fillOval(w - 28, 8, 20, 20);
+                check(g2, w - 18, 18, Color.WHITE);
+            }
+            g2.dispose();
+        }
+
+        private static void text(Graphics2D g2, String s, Font f, Color c, int w, int y) {
+            g2.setFont(f);
+            g2.setColor(c);
+            g2.drawString(s, (w - g2.getFontMetrics().stringWidth(s)) / 2, y);
+        }
+    }
+
+    /** Teklifin durum makinesindeki yolu: geçilen adımlar dolu, şu anki adım vurgulu. Sadece gösterir, karar vermez. */
+    private static final class FlowView extends JComponent {
+        private static final String[] STEPS = {"Taslak", "Teklif Edildi", "Karşı Teklif", "Eşya Kilitlendi", "Tamamlandı"};
+        private String title, state, reason;
+        private boolean countered;
+
+        FlowView() { setPreferredSize(new Dimension(420, 112)); }
+
+        void show(String title, String state, boolean countered, String reason) {
+            this.title = title;
+            this.state = state;
+            this.countered = countered;
+            this.reason = reason;
+            repaint();
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = smooth(g);
+            int n = STEPS.length, w = getWidth(), cell = w / n, y = 46, r = 15;
+            boolean cancelled = "İptal Edildi".equals(state), done = "Tamamlandı".equals(state);
+            boolean lockedBefore = done || "güvenlik reddi".equals(reason) || "yetersiz bakiye".equals(reason);
+            int now = state == null ? -1 : cancelled || done ? n - 1 : Arrays.asList(STEPS).indexOf(state);
+            g2.setFont(font(Font.PLAIN, 12));
+            g2.setColor(P.muted);
+            g2.drawString(title == null ? "Henüz teklif seçilmedi ya da oluşturulmadı." : title, 4, 14);
+            for (int i = 0; i < n; i++) {
+                int x = cell * i + cell / 2;
+                boolean passed = i < now && (i != 2 || countered) && (i != 3 || lockedBefore);
+                Color c = i == now ? stateColor(state) : passed ? stateColor("Tamamlandı") : P.border;
+                if (i > 0) {
+                    g2.setColor(i <= now ? alpha(stateColor(cancelled && i == n - 1 ? state : "Tamamlandı"), 120) : P.border);
+                    g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawLine(x - cell + r + 6, y, x - r - 6, y);
+                }
+                if (i == now) {
+                    g2.setColor(alpha(c, 50));
+                    g2.fillOval(x - r - 5, y - r - 5, 2 * r + 10, 2 * r + 10);
+                }
+                g2.setColor(i == now || passed ? c : P.surface);
+                g2.fillOval(x - r, y - r, 2 * r, 2 * r);
+                g2.setStroke(new BasicStroke(2f));
+                g2.setColor(c);
+                g2.drawOval(x - r, y - r, 2 * r, 2 * r);
+                if (passed || (i == now && done)) check(g2, x, y, Color.WHITE);
+                else if (i == now && cancelled) {
+                    g2.setColor(Color.WHITE);
+                    g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawLine(x - 4, y - 4, x + 4, y + 4);
+                    g2.drawLine(x + 4, y - 4, x - 4, y + 4);
+                } else if (i == now) {
+                    g2.setColor(Color.WHITE);
+                    g2.fillOval(x - 4, y - 4, 8, 8);
+                }
+                String label = cancelled && i == n - 1 ? "İptal Edildi" : STEPS[i];
+                g2.setFont(font(i == now ? Font.BOLD : Font.PLAIN, 12));
+                g2.setColor(i == now ? tint(c) : passed ? P.text : P.muted);
+                g2.drawString(label, x - g2.getFontMetrics().stringWidth(label) / 2, y + r + 24);
+                if (cancelled && i == n - 1 && reason != null) {
+                    g2.setFont(font(Font.PLAIN, 11));
+                    g2.setColor(P.muted);
+                    g2.drawString(reason, x - g2.getFontMetrics().stringWidth(reason) / 2, y + r + 41);
+                }
+            }
+            g2.dispose();
+        }
+    }
+
+    /** Kart içinde küçük, yazı görünümlü düğme. */
+    private static final class LinkButton extends JButton {
+        LinkButton(String text) {
+            super(text);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setOpaque(false);
+            setBorder(new EmptyBorder(4, 4, 4, 0));
+            setFont(font(Font.PLAIN, 12));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+
+        @Override public Color getForeground() { return getModel().isRollover() ? P.danger : P.muted; }
+    }
+
+    private static void check(Graphics2D g2, int x, int y, Color c) {
+        g2.setColor(c);
+        g2.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.drawPolyline(new int[]{x - 5, x - 1, x + 5}, new int[]{y, y + 4, y - 4}, 3);
     }
 
     /** İnce, oksuz, yuvarlak tutamaçlı kaydırma çubuğu. */
@@ -1145,9 +1699,14 @@ public class TakasApp {
         return t;
     }
 
-    /** Satır yüksekliği 30, ızgara yok. Tema değişiminden sonra tekrar uygulanır. */
+    /** Sütunların birbirine oranı. */
+    private static void widths(JTable t, int... w) {
+        for (int i = 0; i < w.length; i++) t.getColumnModel().getColumn(i).setPreferredWidth(w[i]);
+    }
+
+    /** Satır yüksekliği 44, ızgara yok. Tema değişiminden sonra tekrar uygulanır. */
     private static void applyTableStyle(JTable t) {
-        t.setRowHeight(30);
+        t.setRowHeight(44);
         t.setShowGrid(false);
         t.setIntercellSpacing(new Dimension(0, 0));
         t.setFillsViewportHeight(true);
@@ -1180,7 +1739,7 @@ public class TakasApp {
 
         @Override public Dimension getPreferredSize() {
             Dimension d = super.getPreferredSize();
-            d.height = 36;
+            d.height = 42;
             return d;
         }
     }
@@ -1203,7 +1762,7 @@ public class TakasApp {
             g2.setFont(font(Font.BOLD, 12));
             FontMetrics fm = g2.getFontMetrics();
             Color c = stateColor(badge);
-            int h = 22, w = fm.stringWidth(badge) + 30, x = 12, y = (getHeight() - h) / 2;
+            int h = 26, w = fm.stringWidth(badge) + 30, x = 12, y = (getHeight() - h) / 2;
             g2.setColor(alpha(c, P.dark ? 64 : 30));
             g2.fillRoundRect(x, y, w, h, h, h);
             g2.setColor(tint(c));
@@ -1227,7 +1786,7 @@ public class TakasApp {
         @Override protected void paintComponent(Graphics g) {
             super.paintComponent(g);
             Graphics2D g2 = smooth(g);
-            int pad = 12, label = 44, bar = Math.max(20, getWidth() - 2 * pad - label), h = 8;
+            int pad = 12, label = 54, bar = Math.max(20, getWidth() - 2 * pad - label), h = 8;
             int y = (getHeight() - h) / 2;
             g2.setColor(alpha(P.muted, 55));
             g2.fillRoundRect(pad, y, bar, h, h, h);
@@ -1279,7 +1838,7 @@ public class TakasApp {
     }
 
     // ----- Renk ve çizim yardımcıları -----
-    private static Font font(int style, int size) { return new Font(UI_FONT, style, size); }
+    private static Font font(int style, int size) { return new Font(UI_FONT, style, Math.round(size * SCALE)); }
 
     private static Font monoFont(int size) {
         boolean consolas = Arrays.asList(GraphicsEnvironment.getLocalGraphicsEnvironment()
@@ -1317,6 +1876,15 @@ public class TakasApp {
             case "Tamamlandı" -> new Color(0x16A34A);
             case "İptal Edildi" -> new Color(0xDC2626);
             default -> new Color(0x6B7280);
+        };
+    }
+
+    private static String rarityName(Rarity r) {
+        return switch (r) {
+            case COMMON -> "Sıradan";
+            case RARE -> "Nadir";
+            case EPIC -> "Epik";
+            case LEGENDARY -> "Efsanevi";
         };
     }
 
