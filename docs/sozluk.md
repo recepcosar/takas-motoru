@@ -26,13 +26,15 @@ Kodda ve diyagramlarda SADECE bu isimler kullanılır.
 | TradeContract | Takas sözleşmesi | `<<Product>>` (Builder) |
 | TradeContractBuilder | Sözleşme kurucu | `<<Builder>>` |
 | CommissionRule | Komisyon kuralı | `<<Strategy>>` · `calculate(contract): Money` · alt sınıflar: PercentageCommission (rate), FixedCommission (amount) |
-| Condition | Takas şartı | `<<Strategy>>` · `isSatisfiedBy(contract): boolean` · alt sınıflar: ExpiryCondition (expiresAt), MinRarityCondition (minRarity) |
+| Condition | Takas şartı | `<<Strategy>>` · `isSatisfiedBy(contract): boolean`, `failureReason(): String` · alt sınıflar: ExpiryCondition (expiresAt), MinRarityCondition (minRarity) |
 | IllegalTransitionException | Geçersiz durum geçişi hatası | |
 | InvalidContractException | Geçersiz sözleşme hatası | |
 
 TradeOffer metotları: `submit()`, `counter(TradeContract)`, `accept()`, `reject()`, `complete()`, `cancel()`
 
 TradeContract alanları: proposer, counterparty, offeredItems, requestedItems, balance, commissionRule, conditions
+
+TradeContract hesap metotları: `commission(): Money` (seçilen CommissionRule ile), `unmetCondition(): Optional<Condition>` (sağlanmayan ilk şart; hepsi tamamsa boş)
 
 TradeContractBuilder metotları: `proposer(user)`, `counterparty(user)`, `offerItem(item)`, `requestItem(item)`, `balance(money)`, `commissionRule(rule)`, `condition(c)`, `build()`
 (Metot tek eşya ekleyen fiil: `offerItem`; alan çoğul: `offeredItems`.)
@@ -47,10 +49,10 @@ Eşya sahipliği kontrolü domain'de DEĞİL: TradeCoordinator `build()`'den ön
 | Draft | cancel() | Cancelled |
 | Offered | counter() | CounterOffered |
 | Offered | accept() | ItemsLocked |
-| Offered | reject() / süre doldu | Cancelled |
+| Offered | reject() / süre doldu / şart tutmuyor | Cancelled |
 | CounterOffered | counter() | CounterOffered |
 | CounterOffered | accept() | ItemsLocked |
-| CounterOffered | reject() / süre doldu | Cancelled |
+| CounterOffered | reject() / süre doldu / şart tutmuyor | Cancelled |
 | ItemsLocked | complete() [güvenlik onayı] | Completed |
 | ItemsLocked | cancel() [güvenlik reddi / yetersiz bakiye] | Cancelled (kilitler açılır) |
 | Completed, Cancelled | – | son durum |
@@ -68,14 +70,16 @@ Eşya sahipliği kontrolü domain'de DEĞİL: TradeCoordinator `build()`'den ön
 ## Koordinasyon (Furkan)
 | İsim | Kalıp rolü |
 |---|---|
-| TradeCoordinator | `<<Mediator>>` (Builder diyagramında `<<Client>>`) · metotlar: `createTrade(proposer, counterparty, offeredItems, requestedItems, balance): TradeOffer`, `counterTrade(offerId, offeredItems, requestedItems, balance)`, `acceptTrade(offerId)`, `rejectTrade(offerId)`, `cancelTrade(offerId)` |
+| TradeCoordinator | `<<Mediator>>` (Builder diyagramında `<<Client>>`) · metotlar: `createTrade(proposer, counterparty, offeredItems, requestedItems, balance): TradeOffer` (ek olarak `commissionRule, conditions` alan hali var), `counterTrade(offerId, offeredItems, requestedItems, balance)`, `acceptTrade(offerId)`, `rejectTrade(offerId)`, `cancelTrade(offerId)`, `expireTrade(offerId)` · `PLATFORM`: komisyonun yattığı hesap |
 | InventoryPort, WalletPort, SecurityPort | `<<Colleague>>` |
 | InMemoryInventoryAdapter, InMemoryWalletAdapter, FakeSecurityAdapter | `<<ConcreteColleague>>` (`adapter/persistence`, `adapter/security`) |
 | InMemoryTradeRepository | TradeRepository uygulaması (`adapter/persistence`) |
 | Main | `<<composition root>>`: nesneleri oluşturur, birbirine bağlar, demo senaryosunu çalıştırır |
+| TakasApp | `<<composition root>>` (`adapter/ui`): masaüstü arayüz, Main gibi nesneleri oluşturup bağlar |
+| GuiNotifier | `<<ConcreteObserver>>` (`adapter/ui`): olayları arayüzdeki bildirim paneline yazar |
 | NotificationSupport | `adapter/notification` içinde paket-içi yardımcı: üç bildiricinin ortak alıcı bulma ve mesaj kodu |
 
-acceptTrade sırası (02-sequence-accept): findById → owns (false → reject) → accept → lockItems → hold (başarısız → unlockItems, cancel) → verify (true → transferItems, transfer, complete / false → unlockItems, release, cancel) → save → publish
+acceptTrade sırası (02-sequence-accept): findById → owns (false → reject) → unmetCondition (dolu → reject) → accept → lockItems → hold (bakiye + komisyon; başarısız → unlockItems, cancel) → verify (true → transferItems, transfer, komisyon varsa PLATFORM'a transfer, complete / false → unlockItems, release, cancel) → save → publish
 
 ## Olaylar ve Bildirim (Bera)
 | İsim | Kalıp rolü / Not |
