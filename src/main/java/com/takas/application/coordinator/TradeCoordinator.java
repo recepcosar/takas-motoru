@@ -14,6 +14,7 @@ import com.takas.domain.model.Money;
 import com.takas.domain.model.User;
 import com.takas.domain.trade.CommissionRule;
 import com.takas.domain.trade.Condition;
+import com.takas.domain.trade.IllegalTransitionException;
 import com.takas.domain.trade.InvalidContractException;
 import com.takas.domain.trade.TradeContract;
 import com.takas.domain.trade.TradeContractBuilder;
@@ -107,15 +108,19 @@ public class TradeCoordinator {
         Money commission = contract.commission();
         Money total = balance.add(commission);   // teklif edenden çıkacak toplam
 
-        // 0. Sahiplik kontrolü
-        if (!ownsAll(proposer, offeredItems) || !ownsAll(counterparty, requestedItems)) {
-            offer.reject();
-            repository.save(offer);
-            events.publish(new TradeCancelled(offer, "eşya artık sahibinde değil", Instant.now()));
-            return;
+        // 0. Sahiplik ve şart kontrolü (şartın kuralını sözleşme bilir, burada sadece sorulur)
+        try {
+            if (!ownsAll(proposer, offeredItems) || !ownsAll(counterparty, requestedItems)) {
+                offer.reject();
+                repository.save(offer);
+                events.publish(new TradeCancelled(offer, "eşya artık sahibinde değil", Instant.now()));
+                return;
+            }
+            if (rejectIfConditionUnmet(offer)) return;
+        } catch (IllegalTransitionException e) {
+            // Teklif zaten bitmiş: kullanıcı kabul etmek istedi, hata da bunu söylesin
+            throw new IllegalTransitionException(offer.state(), "accept");
         }
-        // Şart kontrolü: kuralı sözleşme bilir, burada sadece sorulur
-        if (rejectIfConditionUnmet(offer)) return;
 
         // 1-2. Kabul, kilit ve bloke
         offer.accept();

@@ -1,7 +1,7 @@
 @startuml 02-sequence-accept
 title Takas Kabulü – TradeCoordinator.acceptTrade()
 ' Akış: 01-mediator-pattern notu · Durum geçişleri: recep/02-state-machine
-' Kısaltmalar: P = contract.proposer, C = contract.counterparty
+' Kısaltmalar: P = contract.proposer, C = contract.counterparty, komisyon = contract.commission()
 
 skinparam shadowing false
 skinparam sequenceMessageAlign center
@@ -15,6 +15,7 @@ autonumber
 
 legend bottom left
   |<#EAF7EA>   | TradeOffer durum değişimi |
+  | | komisyon = contract.commission() |
 endlegend
 
 actor Oyuncu
@@ -32,7 +33,7 @@ activate TC
 TC -> Repo : findById(offerId)
 Repo --> TC : Optional<TradeOffer>
 
-' ===================== 0. Sahiplik kontrolü ==========================
+' ===================== 0. Sahiplik ve şart kontrolü =================
 loop P'nin offeredItems'ı ve C'nin requestedItems'ı
   TC -> Inv : owns(user, item)
   Inv --> TC : boolean
@@ -45,14 +46,21 @@ alt owns false (eşya artık sahibinde değil)
   TC -> Repo : save(offer)
   TC -> Pub : publish(TradeCancelled: "eşya artık sahibinde değil")
 
-else owns true
+else owns true, şart tutmuyor: contract.unmetCondition() dolu
+
+  TC -> Offer : reject()
+  hnote over Offer : Offered / CounterOffered → Cancelled
+  TC -> Repo : save(offer)
+  TC -> Pub : publish(TradeCancelled: "süre doldu" ya da "nadirlik şartı sağlanmıyor")
+
+else owns true, şartlar tamam
 
   ' =================== 1-2. Kabul, kilit ve bloke ====================
   TC -> Offer : accept()
   hnote over Offer : Offered / CounterOffered → ItemsLocked
   TC -> Inv : lockItems(P, offeredItems)
   TC -> Inv : lockItems(C, requestedItems)
-  TC -> Wal : hold(P, balance)
+  TC -> Wal : hold(P, balance + komisyon)
 
   alt hold başarısız (IllegalStateException: yetersiz bakiye)
 
@@ -76,6 +84,7 @@ else owns true
       TC -> Inv : transferItems(P, C, offeredItems)
       TC -> Inv : transferItems(C, P, requestedItems)
       TC -> Wal : transfer(P, C, balance)
+      TC -> Wal : [komisyon > 0] transfer(P, PLATFORM, komisyon)
       TC -> Offer : complete()
       hnote over Offer : ItemsLocked → Completed
       TC -> Repo : save(offer)
@@ -85,7 +94,7 @@ else owns true
 
       TC -> Inv : unlockItems(P, offeredItems)
       TC -> Inv : unlockItems(C, requestedItems)
-      TC -> Wal : release(P, balance)
+      TC -> Wal : release(P, balance + komisyon)
       TC -> Offer : cancel()
       hnote over Offer : ItemsLocked → Cancelled
       TC -> Repo : save(offer)

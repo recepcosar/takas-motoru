@@ -17,10 +17,12 @@ package com.takas.application.coordinator {
 
   class TradeCoordinator <<Mediator>> {
     +createTrade(proposer: User, counterparty: User, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money): TradeOffer
+    +createTrade(..., commissionRule: CommissionRule, conditions: List<Condition>): TradeOffer
     +counterTrade(offerId: String, offeredItems: List<Item>, requestedItems: List<Item>, balance: Money)
     +acceptTrade(offerId: String)
     +rejectTrade(offerId: String)
     +cancelTrade(offerId: String)
+    +expireTrade(offerId: String)
   }
 }
 
@@ -36,18 +38,25 @@ note left of TradeCoordinator
 
   acceptTrade(offerId):
   0. repository.findById() → inventory.owns() ile
-     iki tarafın eşyaları kontrol
-     false → offer.reject(), publish(TradeCancelled)
+     iki tarafın eşyaları, contract.unmetCondition() ile
+     şartlar (süre, nadirlik) kontrol; tutmazsa →
+     offer.reject(), publish(TradeCancelled)
   1. offer.accept()
-  2. inventory.lockItems(), wallet.hold()
+  2. inventory.lockItems(), wallet.hold(bakiye + komisyon)
      hold başarısız → unlockItems(), offer.cancel(),
              publish(TradeCancelled)
   3. security.verify()
-     true  → transferItems(), transfer(),
+     true  → transferItems(), transfer(bakiye),
+             transfer(komisyon → PLATFORM),
              offer.complete(), publish(TradeCompleted)
      false → unlockItems(), release(),
              offer.cancel(), publish(TradeCancelled)
-  İş kuralı yok, sadece sırayı koordine eder.
+
+  expireTrade(offerId): şart tutmuyorsa (süre doldu)
+     offer.reject(), publish(TradeCancelled)
+
+  İş kuralı yok: şartı ve komisyonu TradeContract
+  hesaplar, koordinatör sadece sırayı yürütür.
 end note
 
 ' =====================================================================
@@ -63,6 +72,11 @@ package com.takas.domain.trade {
 
   class TradeContractBuilder <<Builder>> {
     +build(): TradeContract
+  }
+
+  class TradeContract <<Product>> {
+    +commission(): Money
+    +unmetCondition(): Optional<Condition>
   }
 }
 
@@ -127,6 +141,7 @@ TradeCoordinator "1" --> "1" TradeRepository : -repository
 TradeCoordinator "1" --> "1" EventPublisher : -events
 TradeCoordinator .up.> TradeOffer : <<use>>
 TradeCoordinator .up.> TradeContractBuilder : <<use>>
+TradeCoordinator .up.> TradeContract : <<use>>
 
 ' ===================== Colleague'ların uygulamaları ===================
 InventoryPort <|.. InMemoryInventoryAdapter
